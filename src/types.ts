@@ -283,4 +283,4 @@ export const IMPOSTER_ROLE_META: Record<
   },
 };
 
-export const APP_LOGO_SRC = '/src/assets/images/suspect_purple_gold_logo_1797346389993.jpg';
+export const APP_LOGO_SRC = '/src/assets/images/zayed_brand_logo_final_1797364431184.jpg';

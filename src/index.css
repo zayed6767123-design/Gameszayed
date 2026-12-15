@@ -21,7 +21,7 @@
   body {
     font-family: 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
     background-color: #1d1330;
-    background-image: radial-gradient(rgba(244, 169, 34, 0.08) 1px, transparent 1px);
+    background-image: radial-gradient(rgba(244, 169, 34, 0.14) 1.35px, transparent 1.35px);
     background-size: 22px 22px;
     color: #faf3e3;
     min-height: 100dvh;

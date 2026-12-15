@@ -1,0 +1,159 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-canvas: #1d1330;
+    --bg-well: #130c21;
+    --bg-card: #2a1c45;
+    --border-card: #4b3573;
+    --cream: #fff7e6;
+    --ink: #1d1330;
+    --gold: #f4a922;
+    --gold-lip: #a86d05;
+    --crimson: #e84855;
+    --crimson-lip: #8f1d27;
+    --lavender: #cbb6f8;
+    --text-main: #faf3e3;
+    --text-muted: #c2b3de;
+  }
+
+  html,
+  body {
+    font-family: 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
+    background-color: #1d1330;
+    background-image: radial-gradient(rgba(244, 169, 34, 0.08) 1px, transparent 1px);
+    background-size: 22px 22px;
+    color: #faf3e3;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: 'Changa', 'IBM Plex Sans Arabic', sans-serif;
+  }
+}
+
+.font-display {
+  font-family: 'Changa', 'IBM Plex Sans Arabic', sans-serif;
+}
+
+.font-latin {
+  font-family: 'Rubik', 'IBM Plex Sans Arabic', sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactile physical board-game card & button surfaces */
+.card-board {
+  background-color: #2a1c45;
+  border: 2px solid #4b3573;
+  box-shadow: 0 4px 0 #10091c;
+}
+
+.card-cream {
+  background-color: #fff7e6;
+  color: #1d1330;
+  border: 2px solid #130c21;
+  box-shadow: 0 5px 0 #10091c;
+}
+
+.btn-gold {
+  background-color: #f4a922;
+  color: #1d1330;
+  border: 2px solid #130c21;
+  box-shadow: 0 3px 0 #a86d05;
+  transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.btn-gold:hover:not(:disabled) {
+  background-color: #ffc145;
+}
+
+.btn-gold:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #a86d05;
+}
+
+.btn-crimson {
+  background-color: #e84855;
+  color: #fff7e6;
+  border: 2px solid #130c21;
+  box-shadow: 0 3px 0 #8f1d27;
+  transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.btn-crimson:hover:not(:disabled) {
+  background-color: #f25c68;
+}
+
+.btn-crimson:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #8f1d27;
+}
+
+/* 3D Role Card Flip Utilities */
+.perspective-1500 {
+  perspective: 1500px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+@keyframes phaseSlideDown {
+  0% {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-phase-in {
+  animation: phaseSlideDown 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-phase-in {
+    animation: none;
+  }
+  .btn-gold,
+  .btn-crimson {
+    transition: none;
+  }
+}
+
+/* Safe area helper for mobile bottom bars */
+.pb-safe {
+  padding-bottom: max(0.625rem, env(safe-area-inset-bottom));
+}
+
+/* Subtle warm scrollbar */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.03);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(244, 169, 34, 0.35);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(244, 169, 34, 0.6);
+}

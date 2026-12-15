@@ -676,8 +676,19 @@ export function FriendsModal({
                 )}
                 <div className="min-w-0">
                   <div className="truncate text-sm font-bold text-[#FAF3E3]">{f.displayName}</div>
-                  <div className="font-latin text-xs text-[#B8ACCF]">
-                    @{f.username} · {f.online ? tr('متصل', 'Online') : tr('غير متصل', 'Offline')}
+                  <div className="font-latin flex items-center gap-1.5 text-xs text-[#B8ACCF]">
+                    <span>@{f.username}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        className={`inline-block h-2 w-2 rounded-full ${
+                          f.online ? 'bg-emerald-400' : 'bg-[#786B92]'
+                        }`}
+                      />
+                      <span className={f.online ? 'font-bold text-emerald-300' : 'text-[#B8ACCF]'}>
+                        {f.online ? tr('متصل', 'Online') : tr('غير متصل', 'Offline')}
+                      </span>
+                    </span>
                   </div>
                 </div>
               </div>
@@ -754,15 +765,22 @@ export function SearchUsersModal({
   }, [query, token]);
 
   const addFriend = async (username: string) => {
-    const res = await fetch('/api/friends/add', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ username }),
-    });
-    if (res.ok) {
-      setResults((prev) => prev.map((u) => (u.username === username ? { ...u, isFriend: true } : u)));
-      onFriendsChanged();
-      onNotify(tr('تمت إضافة الصديق بنجاح!', 'Friend added!'));
+    try {
+      const res = await fetch('/api/friends/add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ username }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok) {
+        setResults((prev) => prev.map((u) => (u.username === username ? { ...u, isFriend: true } : u)));
+        onFriendsChanged();
+        onNotify(tr('تمت إضافة الصديق بنجاح!', 'Friend added!'));
+      } else {
+        onNotify(data?.error || tr('تعذر إضافة الصديق.', 'Failed to add friend.'), true);
+      }
+    } catch {
+      onNotify(tr('تعذر الاتصال بالخادم.', 'Could not connect to server.'), true);
     }
   };
 
@@ -815,7 +833,20 @@ export function SearchUsersModal({
                   )}
                   <div className="min-w-0">
                     <div className="truncate text-sm font-bold text-[#FAF3E3]">{u.displayName}</div>
-                    <div className="font-latin text-xs text-[#B8ACCF]">@{u.username}</div>
+                    <div className="font-latin flex items-center gap-1.5 text-xs text-[#B8ACCF]">
+                      <span>@{u.username}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1">
+                        <span
+                          className={`inline-block h-2 w-2 rounded-full ${
+                            u.online ? 'bg-emerald-400' : 'bg-[#786B92]'
+                          }`}
+                        />
+                        <span className={u.online ? 'font-bold text-emerald-300' : 'text-[#B8ACCF]'}>
+                          {u.online ? tr('متصل', 'Online') : tr('غير متصل', 'Offline')}
+                        </span>
+                      </span>
+                    </div>
                   </div>
                 </div>
 
@@ -1082,8 +1113,19 @@ export function DMDrawer({
                     )}
                     <div className="min-w-0">
                       <div className="truncate text-sm font-bold text-[#FAF3E3]">{f.displayName}</div>
-                      <div className="font-latin text-xs text-[#B8ACCF]">
-                        @{f.username} · {f.online ? tr('متصل', 'Online') : tr('غير متصل', 'Offline')}
+                      <div className="font-latin flex items-center gap-1.5 text-xs text-[#B8ACCF]">
+                        <span>@{f.username}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <span
+                            className={`inline-block h-2 w-2 rounded-full ${
+                              f.online ? 'bg-emerald-400' : 'bg-[#786B92]'
+                            }`}
+                          />
+                          <span className={f.online ? 'font-bold text-emerald-300' : 'text-[#B8ACCF]'}>
+                            {f.online ? tr('متصل', 'Online') : tr('غير متصل', 'Offline')}
+                          </span>
+                        </span>
                       </div>
                     </div>
                   </div>

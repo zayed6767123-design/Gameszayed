@@ -12,7 +12,7 @@ export type GamePhase =
   | 'lobby'
   | 'reveal'
   | 'night'
-  | 'hints'
+  | 'qa'
   | 'day'
   | 'voting'
   | 'imposter_guess'
@@ -53,7 +53,9 @@ export interface RoomPlayer {
   micActive: boolean;
   hasActed: boolean;
   hasVoted: boolean;
-  hasSubmittedHint: boolean;
+  hasRevealedReady: boolean;
+  score: number;
+  lastScoreDelta: number;
   behavior: PlayerBehaviorSummary;
   role?: RoleType; // Populated at gameover in Mafia
   imposterRole?: ImposterRoleType; // Populated at gameover in Imposter
@@ -116,12 +118,25 @@ export interface PlayerAccusation {
   timestamp: number;
 }
 
-export interface ImposterHintEntry {
-  username: string;
-  displayName: string;
-  text: string;
-  viaVoice: boolean;
-  round: number;
+export interface ImposterTurnPair {
+  askerUsername: string;
+  askerName: string;
+  targetUsername: string;
+  targetName: string;
+}
+
+export interface ImposterQaEntry {
+  id: string;
+  turnNumber: number;
+  askerUsername: string;
+  askerName: string;
+  targetUsername: string;
+  targetName: string;
+  question: string;
+  questionViaVoice: boolean;
+  answer: string | null;
+  answerViaVoice: boolean;
+  edited?: boolean;
 }
 
 export interface RoomStatePayload {
@@ -143,12 +158,18 @@ export interface RoomStatePayload {
   dawnClues: DawnClue[];
   voteHistory: VotingRoundHistory[];
   accusations: PlayerAccusation[];
-  // Imposter config & public state
+  // Imposter config & authentic Barra Al-Salfa state
   imposterCategory: ImposterCategoryId;
+  activeCategoryId: Exclude<ImposterCategoryId, 'random'>;
   activeCategoryLabel: string;
   imposterCountSetting: 1 | 2;
-  imposterHints: ImposterHintEntry[];
-  imposterPrompt: string;
+  imposterQaRounds: 1 | 2;
+  imposterTurnQueue: ImposterTurnPair[];
+  imposterTurnIndex: number;
+  imposterCurrentStep: 'asking' | 'answering';
+  imposterCurrentQuestion: string | null;
+  imposterCurrentQuestionViaVoice: boolean;
+  imposterQaLog: ImposterQaEntry[];
   imposterGuessOptions: string[];
   imposterGuessedWord: string | null;
   secretWordRevealed: string | null;
@@ -167,8 +188,6 @@ export interface PrivateGameStatePayload {
   imposterRole: ImposterRoleType | null;
   secretWord: string | null;
   imposterTeammates: string[];
-  myHintSubmitted: boolean;
-  myHintText: string | null;
   // Shared
   dayVoteChoice: string | null;
   spectatorMessages: ChatMessage[];
@@ -185,12 +204,12 @@ export const ACCUSE_REASONS_MAFIA: string[] = [
 ];
 
 export const ACCUSE_REASONS_IMPOSTER: string[] = [
-  'تلميحه عام وبعيد عن الكلمة',
-  'متردد أو يقلّد تلميحات غيره',
-  'صامت وما يشارك بالنقاش',
-  'يحاول يغيّر الموضوع',
-  'صوّت بشكل غريب ومريب',
-  'إجابته عن السؤال ما تقنع',
+  'جوابه عام وما يدل على الكلمة',
+  'متردد أو يقلّد أجوبة غيره',
+  'سؤاله غريب وبعيد عن الموضوع',
+  'صامت ويحاول يضيع السالفة',
+  'تغيّر جوابه أو تهرب من السؤال',
+  'تصرفاته وردة فعله مريبة',
 ];
 
 export const ROLE_META: Record<
@@ -251,14 +270,14 @@ export const IMPOSTER_ROLE_META: Record<
   insider: {
     title: 'داخل السالفة',
     english: 'INSIDER',
-    description: 'أنت تعرف الكلمة السرية! أعطِ تلميحاً ذكياً لا يكشفها لبرا السالفة، واكتشف من يتصنّع المعرفة.',
+    description: 'أنت تعرف الكلمة السرية! اسأل وجاوب بذكاء بدون ما تكشفها، واكتشف اللي برا السالفة.',
     image: '/src/assets/images/role_insider_1797339583364.jpg',
     badgeBg: 'bg-[#F4A922]/20 border-[#F4A922] text-[#FFE4AD]',
   },
   imposter: {
     title: 'برا السالفة',
     english: 'IMPOSTER',
-    description: 'أنت ما تعرف الكلمة السرية! استنتجها من تلميحاتهم وموّه عليهم، ولو كشفوك حاول تخمين الكلمة.',
+    description: 'أنت ما تعرف الكلمة السرية! ركّز في أسئلتهم وأجوبتهم وموّه عليهم، ولو كشفوك خمّن الكلمة.',
     image: '/src/assets/images/role_imposter_1797339583569.jpg',
     badgeBg: 'bg-[#E84855]/20 border-[#E84855] text-[#FFD4D8]',
   },

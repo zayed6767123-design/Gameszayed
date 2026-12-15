@@ -16,6 +16,23 @@ export type SoundKind =
 
 let audioCtx: AudioContext | null = null;
 let lastClickAt = 0;
+let voiceCaptureActive = false;
+
+export function setVoiceCaptureActive(active: boolean): void {
+  voiceCaptureActive = active;
+}
+
+function isMobileOrPWA(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const isMobile =
+    /Android|iPad|iPhone|iPod/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isStandalone =
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  return isMobile || Boolean(isStandalone);
+}
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -34,6 +51,9 @@ function getAudioContext(): AudioContext | null {
 
 export function playGameSound(kind: SoundKind, muted: boolean): void {
   if (muted) return;
+  // On mobile browsers & installed PWAs, firing WebAudio oscillators during an active WebRTC mic session
+  // can switch the OS audio session out of PlayAndRecord / communication mode and mute the mic.
+  if (voiceCaptureActive && isMobileOrPWA()) return;
 
   if (kind === 'click') {
     const nowMs = performance.now();

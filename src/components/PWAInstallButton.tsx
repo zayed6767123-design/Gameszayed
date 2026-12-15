@@ -1,9 +1,14 @@
 import { useState } from 'react';
-import { Check, Copy, Download, ExternalLink, MoreVertical, Share, X } from 'lucide-react';
+import { Check, ChevronRight, Copy, Download, ExternalLink, MoreVertical, Share, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall.ts';
 import { useLang } from '../i18n.tsx';
 
-export function PWAInstallButton() {
+interface PWAInstallButtonProps {
+  variant?: 'header' | 'menu-row';
+  onOpenGuide?: () => void;
+}
+
+export function PWAInstallButton({ variant = 'header', onOpenGuide }: PWAInstallButtonProps) {
   const { tr } = useLang();
   const { isInstallable, isInstalled, isIOS, isInAppBrowser, isSamsungBrowser, install } =
     usePWAInstall();
@@ -15,9 +20,13 @@ export function PWAInstallButton() {
   const handleClick = async () => {
     if (isInstallable) {
       const ok = await install();
-      if (!ok) setShowGuide(true);
+      if (!ok) {
+        onOpenGuide?.();
+        setShowGuide(true);
+      }
       return;
     }
+    onOpenGuide?.();
     setShowGuide(true);
   };
 
@@ -33,31 +42,51 @@ export function PWAInstallButton() {
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => void handleClick()}
-        title={tr('تثبيت اللعبة كتطبيق', 'Install App')}
-        aria-label={tr('تثبيت اللعبة كتطبيق', 'Install App')}
-        className={`flex min-h-[40px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-bold sm:px-3 ${
-          isInstallable
-            ? 'btn-gold'
-            : 'border-2 border-[#4B3573] bg-[#2A1C45] text-[#F4A922] hover:border-[#F4A922]'
-        }`}
-      >
-        <Download className="h-4 w-4 shrink-0" />
-        <span className="whitespace-nowrap sm:hidden">{tr('تثبيت', 'Install')}</span>
-        <span className="hidden whitespace-nowrap sm:inline">{tr('تثبيت التطبيق', 'Install App')}</span>
-      </button>
+      {variant === 'menu-row' ? (
+        <button
+          type="button"
+          onClick={() => void handleClick()}
+          className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl px-3 text-start text-sm font-bold text-[#FAF3E3] transition hover:bg-[#3A285D]"
+        >
+          <span className="flex min-w-0 items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#4B3573] bg-[#130C21] text-[#F4A922]">
+              <Download className="h-4 w-4" />
+            </span>
+            <span className="truncate">
+              {isInstallable
+                ? tr('تثبيت التطبيق الآن', 'Install App Now')
+                : tr('تثبيت على الهاتف', 'Install on Phone')}
+            </span>
+          </span>
+          <ChevronRight className="h-4 w-4 shrink-0 text-[#B8ACCF] rtl:rotate-180" />
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => void handleClick()}
+          title={tr('تثبيت اللعبة كتطبيق', 'Install App')}
+          aria-label={tr('تثبيت اللعبة كتطبيق', 'Install App')}
+          className={`flex min-h-[42px] items-center gap-1.5 rounded-xl px-3 text-xs font-bold ${
+            isInstallable
+              ? 'btn-gold'
+              : 'border-2 border-[#4B3573] bg-[#2A1C45] text-[#F4A922] hover:border-[#F4A922]'
+          }`}
+        >
+          <Download className="h-4 w-4 shrink-0" />
+          <span className="whitespace-nowrap">{tr('تثبيت', 'Install')}</span>
+        </button>
+      )}
 
       {showGuide && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F0B17]/85 p-4"
+          className="fixed inset-0 z-[70] flex items-end justify-center bg-[#0F0B17]/85 p-0 sm:items-center sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowGuide(false);
           }}
         >
-          <div className="card-board w-full max-w-sm rounded-2xl p-5">
-            <div className="mb-3 flex items-center justify-between border-b border-[#4B3573] pb-2.5">
+          <div className="card-board pb-safe w-full max-w-md rounded-t-3xl p-5 sm:rounded-2xl">
+            <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-[#4B3573] sm:hidden" />
+            <div className="mb-3 flex items-center justify-between border-b border-[#4B3573] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#F4A922]">
                 {tr('تثبيت اللعبة على جوالك', 'Install on Your Phone')}
               </h3>
@@ -65,7 +94,7 @@ export function PWAInstallButton() {
                 type="button"
                 onClick={() => setShowGuide(false)}
                 aria-label={tr('إغلاق', 'Close')}
-                className="flex min-h-[42px] min-w-[42px] items-center justify-center rounded-xl text-[#B8ACCF] hover:bg-[#3A2F52] hover:text-[#FAF3E3]"
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-[#B8ACCF] hover:bg-[#3A2F52] hover:text-[#FAF3E3]"
               >
                 <X className="h-5 w-5" />
               </button>

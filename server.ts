@@ -9,7 +9,6 @@ import type { Socket } from 'socket.io';
 import {
   IMPOSTER_CATEGORIES,
   IMPOSTER_CATEGORY_LABELS,
-  IMPOSTER_QUESTION_PROMPTS,
   type ImposterCategoryId,
 } from './src/data/imposterWords.ts';
 import type {
@@ -19,8 +18,9 @@ import type {
   DirectMessage,
   GamePhase,
   GameType,
-  ImposterHintEntry,
+  ImposterQaEntry,
   ImposterRoleType,
+  ImposterTurnPair,
   MafiaClueMode,
   PlayerAccusation,
   PlayerBehaviorSummary,
@@ -47,12 +47,12 @@ const DISCONNECT_GRACE_GAME_MS = 90_000;
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STORE_PATH = path.resolve(DATA_DIR, 'mafia-store.json');
 
-const REVEAL_SECONDS = 14;
+const REVEAL_SECONDS = 25;
 const NIGHT_SECONDS = 35;
-const IMPOSTER_HINTS_SECONDS = 45;
-const DAY_SECONDS = 55;
+const IMPOSTER_TURN_SECONDS = 35;
+const DAY_SECONDS = 50;
 const VOTING_SECONDS = 35;
-const IMPOSTER_GUESS_SECONDS = 22;
+const IMPOSTER_GUESS_SECONDS = 25;
 
 const MIN_PLAYERS_MAFIA = 4;
 const MAX_PLAYERS_MAFIA = 14;
@@ -99,6 +99,9 @@ interface InternalPlayer {
   chatCountThisRound: number;
   lastVoteAction: PlayerBehaviorSummary['lastVoteAction'];
   lastVoteTargetName: string | null;
+  hasRevealedReady: boolean;
+  score: number;
+  lastScoreDelta: number;
   disconnectTimer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -126,14 +129,19 @@ interface InternalRoom {
   daySkipReady: Set<string>;
   voteHistory: VotingRoundHistory[];
   accusations: PlayerAccusation[];
-  // Imposter fields
+  // Imposter fields (Barra Al-Salfa)
   imposterCategory: ImposterCategoryId;
+  activeCategoryId: Exclude<ImposterCategoryId, 'random'>;
   activeCategoryLabel: string;
   imposterCountSetting: 1 | 2;
+  imposterQaRounds: 1 | 2;
   secretWord: string | null;
-  imposterHintsCurrent: Map<string, ImposterHintEntry>;
-  imposterHintsAll: ImposterHintEntry[];
-  imposterPrompt: string;
+  imposterTurnQueue: ImposterTurnPair[];
+  imposterTurnIndex: number;
+  imposterCurrentStep: 'asking' | 'answering';
+  imposterCurrentQuestion: string | null;
+  imposterCurrentQuestionViaVoice: boolean;
+  imposterQaLog: ImposterQaEntry[];
   imposterGuessOptions: string[];
   imposterGuessedWord: string | null;
   caughtImposterUsername: string | null;
@@ -345,8 +353,6 @@ function buildPublicRoomState(room: InternalRoom): RoomStatePayload {
         (p.role === 'detective' && room.detectiveTarget !== null));
 
     const hasVoted = room.phase === 'voting' && p.alive && room.dayVotes.has(p.username);
-    const hasSubmittedHint =
-      room.gameType === 'imposter' && room.phase === 'hints' && p.alive && room.imposterHintsCurrent.has(p.username);
 
     players.push({
       username: p.username,
@@ -359,7 +365,9 @@ function buildPublicRoomState(room: InternalRoom): RoomStatePayload {
       micActive: p.micActive,
       hasActed,
       hasVoted,
-      hasSubmittedHint,
+      hasRevealedReady: p.hasRevealedReady,
+      score: p.score,
+      lastScoreDelta: p.lastScoreDelta,
       behavior: {
         spokeThisRound: room.spokeLastDay.has(p.username) || p.micActive || p.chatCountThisRound > 0,
         chatCount: p.chatCountThisRound,
@@ -404,10 +412,16 @@ function buildPublicRoomState(room: InternalRoom): RoomStatePayload {
     voteHistory: [...room.voteHistory],
     accusations: [...room.accusations],
     imposterCategory: room.imposterCategory,
+    activeCategoryId: room.activeCategoryId,
     activeCategoryLabel: room.activeCategoryLabel,
     imposterCountSetting: room.imposterCountSetting,
-    imposterHints: [...room.imposterHintsAll],
-    imposterPrompt: room.imposterPrompt,
+    imposterQaRounds: room.imposterQaRounds,
+    imposterTurnQueue: [...room.imposterTurnQueue],
+    imposterTurnIndex: room.imposterTurnIndex,
+    imposterCurrentStep: room.imposterCurrentStep,
+    imposterCurrentQuestion: room.imposterCurrentQuestion,
+    imposterCurrentQuestionViaVoice: room.imposterCurrentQuestionViaVoice,
+    imposterQaLog: [...room.imposterQaLog],
     imposterGuessOptions: room.phase === 'imposter_guess' ? [...room.imposterGuessOptions] : [],
     imposterGuessedWord: room.imposterGuessedWord,
     secretWordRevealed: room.phase === 'gameover' ? room.secretWord : null,
@@ -428,8 +442,6 @@ function buildPrivateStateForPlayer(room: InternalRoom, username: string): Priva
       imposterRole: null,
       secretWord: null,
       imposterTeammates: [],
-      myHintSubmitted: false,
-      myHintText: null,
       dayVoteChoice: null,
       spectatorMessages: [],
       deathReason: null,
@@ -474,8 +486,6 @@ function buildPrivateStateForPlayer(room: InternalRoom, username: string): Priva
     }
   }
 
-  const currentHint = room.imposterHintsCurrent.get(username);
-
   return {
     role: player.role,
     mafiaTeammates,
@@ -489,8 +499,6 @@ function buildPrivateStateForPlayer(room: InternalRoom, username: string): Priva
         ? room.secretWord
         : null,
     imposterTeammates,
-    myHintSubmitted: Boolean(currentHint),
-    myHintText: currentHint?.text || null,
     dayVoteChoice: room.dayVotes.get(username) || null,
     spectatorMessages: !player.alive || room.phase === 'gameover' ? room.spectatorMessages.slice(-60) : [],
     deathReason: player.deathReason,
@@ -574,12 +582,68 @@ function checkImposterWinCondition(room: InternalRoom): 'insiders' | 'imposter' 
   return null;
 }
 
+function awardRoomScores(
+  room: InternalRoom,
+  winner: 'mafia' | 'town' | 'insiders' | 'imposter',
+  stealBonus = false
+): void {
+  for (const p of room.players.values()) {
+    p.lastScoreDelta = 0;
+  }
+  if (room.gameType === 'imposter') {
+    if (winner === 'insiders') {
+      for (const p of room.players.values()) {
+        if (p.imposterRole === 'insider') {
+          const votedTarget = room.dayVotes.get(p.username);
+          const votedImposter = Boolean(
+            votedTarget && room.players.get(votedTarget)?.imposterRole === 'imposter'
+          );
+          const pts = votedImposter ? 100 : 50;
+          p.score += pts;
+          p.lastScoreDelta = pts;
+        }
+      }
+    } else {
+      // Imposter won (either escaped voting or caught & guessed secret word)
+      for (const p of room.players.values()) {
+        if (p.imposterRole === 'imposter') {
+          const pts = stealBonus ? 100 : 150;
+          p.score += pts;
+          p.lastScoreDelta = pts;
+        } else {
+          // Reward insiders who correctly spotted and voted for the imposter
+          const votedTarget = room.dayVotes.get(p.username);
+          const votedImposter = Boolean(
+            votedTarget && room.players.get(votedTarget)?.imposterRole === 'imposter'
+          );
+          if (votedImposter) {
+            const pts = stealBonus ? 100 : 50;
+            p.score += pts;
+            p.lastScoreDelta = pts;
+          }
+        }
+      }
+    }
+  } else {
+    for (const p of room.players.values()) {
+      const won = (winner === 'mafia' && p.role === 'mafia') || (winner === 'town' && p.role !== 'mafia');
+      if (won) {
+        const pts = p.alive ? 100 : 60;
+        p.score += pts;
+        p.lastScoreDelta = pts;
+      }
+    }
+  }
+}
+
 function finishGame(
   room: InternalRoom,
   winner: 'mafia' | 'town' | 'insiders' | 'imposter',
-  summary: string
+  summary: string,
+  stealBonus = false
 ): void {
   clearRoomTimer(room);
+  awardRoomScores(room, winner, stealBonus);
   room.phase = 'gameover';
   room.phaseEndsAt = null;
   room.winner = winner;
@@ -843,8 +907,8 @@ function enterDayPhase(room: InternalRoom, announcement: string): void {
   room.lastEventText = announcement;
 
   if (room.gameType === 'imposter') {
-    room.imposterPrompt = IMPOSTER_QUESTION_PROMPTS[crypto.randomInt(0, IMPOSTER_QUESTION_PROMPTS.length)];
-    pushSystemMessage(room, `🗣️ بدأ النقاش في الجولة ${room.round}! راجعوا التلميحات وسلوك اللاعبين قبل التصويت.`);
+    room.lastEventText = `بدأت جولة النقاش! راجعوا لوحة الأسئلة والأجوبة وسلوك اللاعبين قبل التصويت.`;
+    pushSystemMessage(room, `🗣️ بدأ النقاش الحر! راجعوا الأسئلة والأجوبة واضغطوا «شك فيه» على المشتبه به.`);
   }
 
   startPhaseTimer(room, DAY_SECONDS, () => enterVotingPhase(room));
@@ -859,11 +923,11 @@ function enterVotingPhase(room: InternalRoom): void {
   room.daySkipReady.clear();
   room.lastEventText =
     room.gameType === 'imposter'
-      ? 'حان وقت التصويت! اختر من تعتقد أنه الإمبوستر (برا السالفة).'
+      ? 'حان وقت التصويت الحاسم! اختر اللاعب الذي تظن أنه «برا السالفة».'
       : 'بدأ التصويت العلني! اختر من تشك بأنه من المافيا أو اختر تخطي التصويت.';
   pushSystemMessage(
     room,
-    room.gameType === 'imposter' ? '⚖️ بدأ التصويت لكشف الإمبوستر!' : '⚖️ حان وقت التصويت لطرد المشتبه به.'
+    room.gameType === 'imposter' ? '⚖️ حان وقت التصويت لكشف برا السالفة!' : '⚖️ حان وقت التصويت لطرد المشتبه به.'
   );
 
   startPhaseTimer(room, VOTING_SECONDS, () => resolveVotingPhase(room));
@@ -946,50 +1010,113 @@ function resolveVotingPhase(room: InternalRoom): void {
 }
 
 // -------------------------
-// Imposter Game Engine (إمبوستر)
+// Authentic «برا السالفة» (Imposter) Q&A Engine
 // -------------------------
-function enterImposterHintsPhase(room: InternalRoom): void {
-  room.phase = 'hints';
-  room.round += 1;
-  room.imposterHintsCurrent.clear();
-  room.dayVotes.clear();
-  room.daySkipReady.clear();
-  room.accusations = [];
-  room.lastEventText = `الجولة ${room.round} (الفئة: ${room.activeCategoryLabel}): على كل لاعب كتابة تلميح قصير أو تأكيد تلميحه الصوتي!`;
-  pushSystemMessage(room, `💡 بدأت جولة التلميحات #${room.round} — الفئة: ${room.activeCategoryLabel}`);
+function buildImposterTurnQueue(room: InternalRoom, rounds: 1 | 2): ImposterTurnPair[] {
+  const players = shuffleArray([...room.players.values()].filter((p) => p.alive));
+  if (players.length < 2) return [];
 
-  startPhaseTimer(room, IMPOSTER_HINTS_SECONDS, () => finishImposterHintsPhase(room));
+  const queue: ImposterTurnPair[] = [];
+  for (let r = 0; r < rounds; r += 1) {
+    const shift = r === 0 ? 1 : players.length > 2 ? 2 : 1;
+    const roundList = r === 0 ? players : shuffleArray(players);
+    for (let i = 0; i < roundList.length; i += 1) {
+      const asker = roundList[i];
+      const target = roundList[(i + shift) % roundList.length];
+      if (asker.username === target.username) continue;
+      queue.push({
+        askerUsername: asker.username,
+        askerName: asker.displayName,
+        targetUsername: target.username,
+        targetName: target.displayName,
+      });
+    }
+  }
+  return queue;
+}
+
+function startCurrentImposterTurnTimer(room: InternalRoom): void {
+  const turn = room.imposterTurnQueue[room.imposterTurnIndex];
+  if (!turn) {
+    enterVotingPhase(room);
+    return;
+  }
+
+  if (room.imposterCurrentStep === 'asking') {
+    room.lastEventText = `اللعبة اختارت: ${turn.askerName} يسأل ${turn.targetName}`;
+    startPhaseTimer(room, IMPOSTER_TURN_SECONDS, () => {
+      if (room.phase !== 'qa' || room.imposterCurrentStep !== 'asking') return;
+      room.imposterCurrentStep = 'answering';
+      room.imposterCurrentQuestion = 'سؤال صوتي بالمايك 🎙️';
+      room.imposterCurrentQuestionViaVoice = true;
+      pushSystemMessage(room, `🎙️ انتهى وقت الكتابة — نعتبر سؤال ${turn.askerName} لـ ${turn.targetName} بالمايك!`);
+      startCurrentImposterTurnTimer(room);
+      emitRoomState(room);
+    });
+  } else {
+    room.lastEventText = `${turn.targetName} يجيب على سؤال ${turn.askerName}`;
+    startPhaseTimer(room, IMPOSTER_TURN_SECONDS, () => {
+      if (room.phase !== 'qa' || room.imposterCurrentStep !== 'answering') return;
+      room.imposterQaLog.push({
+        id: makeMessageId(),
+        turnNumber: room.imposterTurnIndex + 1,
+        askerUsername: turn.askerUsername,
+        askerName: turn.askerName,
+        targetUsername: turn.targetUsername,
+        targetName: turn.targetName,
+        question: room.imposterCurrentQuestion || 'سؤال صوتي 🎙️',
+        questionViaVoice: room.imposterCurrentQuestionViaVoice,
+        answer: 'أجاب بالصوت عبر المايك 🎙️',
+        answerViaVoice: true,
+      });
+      advanceImposterTurn(room);
+    });
+  }
+}
+
+function advanceImposterTurn(room: InternalRoom): void {
+  clearRoomTimer(room);
+  room.imposterTurnIndex += 1;
+  room.imposterCurrentStep = 'asking';
+  room.imposterCurrentQuestion = null;
+  room.imposterCurrentQuestionViaVoice = false;
+
+  if (room.imposterTurnIndex >= room.imposterTurnQueue.length) {
+    pushSystemMessage(room, '🗳️ انتهت جولة الأسئلة! حان وقت التصويت لكشف برا السالفة.');
+    enterVotingPhase(room);
+    return;
+  }
+
+  startCurrentImposterTurnTimer(room);
   emitRoomState(room);
 }
 
-function areAllImposterHintsSubmitted(room: InternalRoom): boolean {
-  const aliveOnline = [...room.players.values()].filter((p) => p.alive && p.online);
-  return aliveOnline.length > 0 && aliveOnline.every((p) => room.imposterHintsCurrent.has(p.username));
-}
-
-function finishImposterHintsPhase(room: InternalRoom): void {
-  if (room.phase !== 'hints') return;
+function enterImposterQaPhase(room: InternalRoom): void {
   clearRoomTimer(room);
+  room.phase = 'qa';
+  room.round = 1;
+  room.imposterTurnQueue = buildImposterTurnQueue(room, room.imposterQaRounds);
+  room.imposterTurnIndex = 0;
+  room.imposterCurrentStep = 'asking';
+  room.imposterCurrentQuestion = null;
+  room.imposterCurrentQuestionViaVoice = false;
+  room.imposterQaLog = [];
+  room.dayVotes.clear();
+  room.daySkipReady.clear();
+  room.accusations = [];
 
-  // Fill placeholder for players who didn't submit before timeout
-  for (const p of room.players.values()) {
-    if (p.alive && !room.imposterHintsCurrent.has(p.username)) {
-      const entry: ImposterHintEntry = {
-        username: p.username,
-        displayName: p.displayName,
-        text: 'لم يكتب تلميحاً في الوقت المحدد',
-        viaVoice: false,
-        round: room.round,
-      };
-      room.imposterHintsCurrent.set(p.username, entry);
-      room.imposterHintsAll.push(entry);
-    }
+  if (room.imposterTurnQueue.length === 0) {
+    enterVotingPhase(room);
+    return;
   }
 
-  enterDayPhase(
+  const firstTurn = room.imposterTurnQueue[0];
+  pushSystemMessage(
     room,
-    `انتهت مرحلة التلميحات! راجعوا تلميحات كل لاعب وناقشوا بالصوت أو الشات لكشف الإمبوستر.`
+    `❓ بدأت الأسئلة (الفئة: ${room.activeCategoryLabel}) — اللعبة اختارت: ${firstTurn.askerName} يسأل ${firstTurn.targetName}`
   );
+  startCurrentImposterTurnTimer(room);
+  emitRoomState(room);
 }
 
 function resolveImposterVoting(
@@ -999,110 +1126,66 @@ function resolveImposterVoting(
   isTie: boolean,
   skipCount: number
 ): void {
-  let voteSummary = '';
+  const imposterNames = [...room.players.values()]
+    .filter((p) => p.imposterRole === 'imposter')
+    .map((p) => p.displayName)
+    .join('، ');
+
   if (!topTarget || isTie || skipCount >= topVotes) {
-    voteSummary = 'انتهى التصويت دون إخراج أي لاعب (تعادل أو تخطي).';
+    const voteSummary = `تعادل في الأصوات أو تخطي! لم يتم الاتفاق على المتهم، فنجا برا السالفة (${imposterNames}).`;
     recordVoteHistory(room, voteSummary);
     pushSystemMessage(room, `🗳️ ${voteSummary}`);
-
-    if (room.round >= 4) {
-      finishGame(
-        room,
-        'imposter',
-        `فاز الإمبوستر! انتهت الجولات الأربع دون كشفه. الكلمة السرية كانت: ${room.secretWord}.`
-      );
-      return;
-    }
-
-    room.lastEventText = voteSummary;
-    enterImposterHintsPhase(room);
-    return;
-  }
-
-  const exiled = room.players.get(topTarget);
-  if (!exiled || !exiled.alive) {
-    voteSummary = 'انتهى التصويت دون تنفيذ أي إخراج.';
-    recordVoteHistory(room, voteSummary);
-    pushSystemMessage(room, `🗳️ ${voteSummary}`);
-    enterImposterHintsPhase(room);
-    return;
-  }
-
-  exiled.alive = false;
-
-  if (exiled.imposterRole === 'imposter') {
-    exiled.deathReason = 'تم كشفك! حاول الآن تخمين الكلمة السرية لسرقة الفوز.';
-    voteSummary = `تم كشف الإمبوستر! ${exiled.displayName} (#${exiled.seatNumber}) هو برا السالفة!`;
-    recordVoteHistory(room, voteSummary, exiled.username);
-    pushSystemMessage(room, `🎯 ${voteSummary}`);
-
-    const remainingImposters = [...room.players.values()].filter(
-      (p) => p.alive && p.imposterRole === 'imposter'
-    ).length;
-
-    if (remainingImposters === 0) {
-      // Last Chance: Caught imposter gets 22 seconds to guess the word
-      room.phase = 'imposter_guess';
-      room.caughtImposterUsername = exiled.username;
-      room.caughtImposterName = exiled.displayName;
-      room.imposterGuessedWord = null;
-      room.lastEventText = `تم كشف ${exiled.displayName}! أمامه الآن ${IMPOSTER_GUESS_SECONDS} ثانية لتخمين الكلمة السرية وسرقة الفوز!`;
-      pushSystemMessage(room, `🔥 الفرصة الأخيرة لـ ${exiled.displayName} لتخمين الكلمة السرية!`);
-
-      startPhaseTimer(room, IMPOSTER_GUESS_SECONDS, () => {
-        if (room.phase !== 'imposter_guess') return;
-        finishGame(
-          room,
-          'insiders',
-          `فاز اللاعبون (داخل السالفة)! انتهى وقت الإمبوستر ${exiled.displayName} ولم يخمن الكلمة السرية (${room.secretWord}).`
-        );
-      });
-      emitRoomState(room);
-      return;
-    }
-
-    // Another imposter still remains in 2-imposter mode
-    const winCheck = checkImposterWinCondition(room);
-    if (winCheck) {
-      finishGame(
-        room,
-        winCheck,
-        `فاز الإمبوستر! الكلمة السرية كانت: ${room.secretWord}.`
-      );
-      return;
-    }
-    room.lastEventText = `${voteSummary} لكن لا يزال هناك إمبوستر آخر بينكم!`;
-    enterImposterHintsPhase(room);
-    return;
-  }
-
-  // Exiled was an Insider (innocent!)
-  exiled.deathReason = `تم التصويت ضدك بالخطأ في الجولة ${room.round} وأنت داخل السالفة!`;
-  voteSummary = `للأسف! ${exiled.displayName} (#${exiled.seatNumber}) كان داخل السالفة وليس الإمبوستر!`;
-  recordVoteHistory(room, voteSummary, exiled.username);
-  pushSystemMessage(room, `❌ ${voteSummary}`);
-
-  const win = checkImposterWinCondition(room);
-  if (win) {
-    finishGame(
-      room,
-      win,
-      `فاز الإمبوستر! خدع الجميع ووصل للنهاية. الكلمة السرية كانت: ${room.secretWord}.`
-    );
-    return;
-  }
-
-  if (room.round >= 4) {
     finishGame(
       room,
       'imposter',
-      `فاز الإمبوستر بعد صموده حتى الجولة الأخيرة! الكلمة السرية كانت: ${room.secretWord}.`
+      `فاز برا السالفة (${imposterNames}) لأنكم ما اتفقتم بالتصويت! الكلمة السرية كانت: ${room.secretWord}.`
     );
     return;
   }
 
-  room.lastEventText = voteSummary;
-  enterImposterHintsPhase(room);
+  const accused = room.players.get(topTarget);
+  if (!accused) {
+    finishGame(
+      room,
+      'imposter',
+      `فاز برا السالفة (${imposterNames})! الكلمة السرية كانت: ${room.secretWord}.`
+    );
+    return;
+  }
+
+  if (accused.imposterRole === 'imposter') {
+    const voteSummary = `🎯 كشفتوه! ${accused.displayName} (#${accused.seatNumber}) هو فعلاً برا السالفة!`;
+    recordVoteHistory(room, voteSummary, accused.username);
+    pushSystemMessage(room, voteSummary);
+
+    room.phase = 'imposter_guess';
+    room.caughtImposterUsername = accused.username;
+    room.caughtImposterName = accused.displayName;
+    room.imposterGuessedWord = null;
+    room.lastEventText = `تم كشف ${accused.displayName}! أمامه الآن ${IMPOSTER_GUESS_SECONDS} ثانية لتخمين الكلمة السرية من القائمة وسرقة الفوز!`;
+    pushSystemMessage(room, `🔥 الفرصة الأخيرة لـ ${accused.displayName} لتخمين الكلمة السرية!`);
+
+    startPhaseTimer(room, IMPOSTER_GUESS_SECONDS, () => {
+      if (room.phase !== 'imposter_guess') return;
+      finishGame(
+        room,
+        'insiders',
+        `فاز اللاعبون (داخل السالفة)! انكشف ${accused.displayName} وانتهى وقته بدون تخمين الكلمة (${room.secretWord}).`
+      );
+    });
+    emitRoomState(room);
+    return;
+  }
+
+  // Wrong accusation: Insiders voted out an innocent insider -> Imposter steals the round!
+  const voteSummary = `❌ صوّتّم بالخطأ ضد ${accused.displayName} (كان داخل السالفة)! برا السالفة الحقيقي كان: ${imposterNames}.`;
+  recordVoteHistory(room, voteSummary, accused.username);
+  pushSystemMessage(room, voteSummary);
+  finishGame(
+    room,
+    'imposter',
+    `خدعكم برا السالفة (${imposterNames})! صوّتّم ضد ${accused.displayName} وهو بريء. الكلمة السرية كانت: ${room.secretWord}.`
+  );
 }
 
 // -------------------------
@@ -1171,7 +1254,7 @@ function removePlayerFromRoom(room: InternalRoom, username: string, reasonText?:
         finishGame(
           room,
           'insiders',
-          `فاز اللاعبون (داخل السالفة) بعد مغادرة الإمبوستر! الكلمة السرية كانت: ${room.secretWord}.`
+          `فاز اللاعبون (داخل السالفة) بعد مغادرة برا السالفة! الكلمة السرية كانت: ${room.secretWord}.`
         );
         return;
       }
@@ -1181,14 +1264,17 @@ function removePlayerFromRoom(room: InternalRoom, username: string, reasonText?:
           room,
           win,
           win === 'imposter'
-            ? `فاز الإمبوستر بعد انسحاب اللاعبين! الكلمة السرية كانت: ${room.secretWord}.`
-            : `فاز اللاعبون (داخل السالفة) بعد خروج الإمبوستر! الكلمة السرية كانت: ${room.secretWord}.`
+            ? `فاز برا السالفة بعد انسحاب اللاعبين! الكلمة السرية كانت: ${room.secretWord}.`
+            : `فاز اللاعبون (داخل السالفة) بعد خروج برا السالفة! الكلمة السرية كانت: ${room.secretWord}.`
         );
         return;
       }
-      if (room.phase === 'hints' && areAllImposterHintsSubmitted(room)) {
-        finishImposterHintsPhase(room);
-        return;
+      if (room.phase === 'qa') {
+        const curTurn = room.imposterTurnQueue[room.imposterTurnIndex];
+        if (curTurn && (curTurn.askerUsername === username || curTurn.targetUsername === username)) {
+          advanceImposterTurn(room);
+          return;
+        }
       }
       if (room.phase === 'voting' && areAllAliveVotesCast(room)) {
         resolveVotingPhase(room);
@@ -1206,6 +1292,10 @@ function removePlayerFromRoom(room: InternalRoom, username: string, reasonText?:
 async function bootstrap() {
   const app = express();
   app.set('trust proxy', 1);
+  app.use((_req, res, next) => {
+    res.setHeader('Permissions-Policy', 'microphone=(self)');
+    next();
+  });
   app.use(express.json({ limit: '1mb' }));
 
   function requireAuth(req: express.Request, res: express.Response, next: express.NextFunction): void {
@@ -1653,6 +1743,9 @@ async function bootstrap() {
           chatCountThisRound: 0,
           lastVoteAction: 'none',
           lastVoteTargetName: null,
+          hasRevealedReady: false,
+          score: 0,
+          lastScoreDelta: 0,
           disconnectTimer: null,
         };
 
@@ -1679,12 +1772,17 @@ async function bootstrap() {
           voteHistory: [],
           accusations: [],
           imposterCategory: 'random',
+          activeCategoryId: 'food',
           activeCategoryLabel: IMPOSTER_CATEGORY_LABELS.random,
           imposterCountSetting: 1,
+          imposterQaRounds: 1,
           secretWord: null,
-          imposterHintsCurrent: new Map(),
-          imposterHintsAll: [],
-          imposterPrompt: '',
+          imposterTurnQueue: [],
+          imposterTurnIndex: 0,
+          imposterCurrentStep: 'asking',
+          imposterCurrentQuestion: null,
+          imposterCurrentQuestionViaVoice: false,
+          imposterQaLog: [],
           imposterGuessOptions: [],
           imposterGuessedWord: null,
           caughtImposterUsername: null,
@@ -1696,7 +1794,7 @@ async function bootstrap() {
 
         pushSystemMessage(
           room,
-          `أنشأ ${userRecord.displayName} غرفة ${gameType === 'imposter' ? 'إمبوستر' : 'المافيا'} بنجاح.`
+          `أنشأ ${userRecord.displayName} غرفة ${gameType === 'imposter' ? 'برا السالفة' : 'المافيا'} بنجاح.`
         );
         rooms.set(code, room);
         userActiveRoom.set(currentUser, code);
@@ -1774,6 +1872,9 @@ async function bootstrap() {
           chatCountThisRound: 0,
           lastVoteAction: 'none',
           lastVoteTargetName: null,
+          hasRevealedReady: false,
+          score: 0,
+          lastScoreDelta: 0,
           disconnectTimer: null,
         });
         renumberSeats(room);
@@ -1787,12 +1888,13 @@ async function bootstrap() {
       }
     );
 
-    // Update Lobby Settings (Host only - Imposter category/count + Mafia clue mode)
+    // Update Lobby Settings (Host only - Imposter category/count/rounds + Mafia clue mode)
     socket.on(
       'room:update-settings',
       (payload: {
         imposterCategory?: ImposterCategoryId;
         imposterCountSetting?: 1 | 2;
+        imposterQaRounds?: 1 | 2;
         mafiaClueMode?: MafiaClueMode;
       }) => {
         const currentUser = getUsername();
@@ -1810,6 +1912,9 @@ async function bootstrap() {
           }
           if (payload?.imposterCountSetting === 1 || payload?.imposterCountSetting === 2) {
             room.imposterCountSetting = payload.imposterCountSetting;
+          }
+          if (payload?.imposterQaRounds === 1 || payload?.imposterQaRounds === 2) {
+            room.imposterQaRounds = payload.imposterQaRounds;
           }
         } else if (room.gameType === 'mafia') {
           if (
@@ -1914,6 +2019,8 @@ async function bootstrap() {
           player.chatCountThisRound = 0;
           player.lastVoteAction = 'none';
           player.lastVoteTargetName = null;
+          player.hasRevealedReady = false;
+          player.lastScoreDelta = 0;
 
           const sids = userSockets.get(player.username);
           if (sids) {
@@ -1925,7 +2032,7 @@ async function bootstrap() {
         }
 
         room.phase = 'reveal';
-        room.lastEventText = 'تم توزيع الأدوار السرية! اكشف بطاقتك الآن.';
+        room.lastEventText = 'تم توزيع الأدوار السرية! اكشف بطاقتك واضغط جاهز.';
         pushSystemMessage(room, '🎭 بدأت جولة المافيا! تفقد دورك السري قبل حلول الليل.');
 
         startPhaseTimer(room, REVEAL_SECONDS, () => enterNightPhase(room));
@@ -1934,7 +2041,7 @@ async function bootstrap() {
         return;
       }
 
-      // Imposter Zayed start
+      // Authentic Barra Al-Salfa (Imposter) start
       const categoryDef =
         room.imposterCategory === 'random'
           ? IMPOSTER_CATEGORIES[crypto.randomInt(0, IMPOSTER_CATEGORIES.length)]
@@ -1942,21 +2049,25 @@ async function bootstrap() {
 
       const shuffledWords = shuffleArray(categoryDef.words);
       const secretWord = shuffledWords[0];
-      const guessOptions = shuffleArray(shuffledWords.slice(0, 6));
+      const guessOptions = shuffleArray(shuffledWords.slice(0, 8));
 
       const actualImposterCount = room.imposterCountSetting === 2 && room.players.size >= 7 ? 2 : 1;
       const shuffledUsernames = shuffleArray([...room.players.keys()]);
       const imposterSet = new Set(shuffledUsernames.slice(0, actualImposterCount));
 
+      room.activeCategoryId = categoryDef.id;
       room.activeCategoryLabel = categoryDef.label;
       room.secretWord = secretWord;
       room.imposterGuessOptions = guessOptions;
       room.imposterGuessedWord = null;
       room.caughtImposterUsername = null;
       room.caughtImposterName = null;
-      room.imposterHintsCurrent.clear();
-      room.imposterHintsAll = [];
-      room.imposterPrompt = '';
+      room.imposterTurnQueue = [];
+      room.imposterTurnIndex = 0;
+      room.imposterCurrentStep = 'asking';
+      room.imposterCurrentQuestion = null;
+      room.imposterCurrentQuestionViaVoice = false;
+      room.imposterQaLog = [];
 
       for (const player of room.players.values()) {
         player.alive = true;
@@ -1967,18 +2078,43 @@ async function bootstrap() {
         player.chatCountThisRound = 0;
         player.lastVoteAction = 'none';
         player.lastVoteTargetName = null;
+        player.hasRevealedReady = false;
+        player.lastScoreDelta = 0;
       }
 
       room.phase = 'reveal';
-      room.lastEventText = `الفئة: ${categoryDef.label} — تم توزيع البطاقات السرية! اكشف بطاقتك الآن.`;
-      pushSystemMessage(room, `🕵️ بدأت لعبة إمبوستر (الفئة: ${categoryDef.label})! افحص بطاقتك سراً.`);
+      room.lastEventText = `الفئة: ${categoryDef.label} — افحص بطاقتك سراً ثم اضغط «جاهز».`;
+      pushSystemMessage(room, `🕵️ بدأت لعبة برا السالفة (الفئة: ${categoryDef.label})! افحص بطاقتك سراً.`);
 
-      startPhaseTimer(room, REVEAL_SECONDS, () => enterImposterHintsPhase(room));
+      startPhaseTimer(room, REVEAL_SECONDS, () => enterImposterQaPhase(room));
       emitRoomState(room);
       ack?.({ ok: true });
     });
 
-    // Play Again -> Reset Room to Lobby (Host only)
+    // Ready Confirmation on Card Reveal (Advances immediately when all online players tap Ready)
+    socket.on('game:ready-reveal', () => {
+      const currentUser = getUsername();
+      const code = userActiveRoom.get(currentUser);
+      if (!code || !rooms.has(code)) return;
+      const room = rooms.get(code)!;
+      if (room.phase !== 'reveal') return;
+      const player = room.players.get(currentUser);
+      if (!player) return;
+
+      player.hasRevealedReady = true;
+      emitRoomState(room);
+
+      const onlinePlayers = [...room.players.values()].filter((p) => p.online);
+      if (onlinePlayers.length > 0 && onlinePlayers.every((p) => p.hasRevealedReady)) {
+        if (room.gameType === 'mafia') {
+          enterNightPhase(room);
+        } else {
+          enterImposterQaPhase(room);
+        }
+      }
+    });
+
+    // Play Again -> Reset Room to Lobby (Host only, keeps cumulative room scores!)
     socket.on('room:play-again', () => {
       const currentUser = getUsername();
       const code = userActiveRoom.get(currentUser);
@@ -2005,9 +2141,12 @@ async function bootstrap() {
       room.mafiaMessages = [];
       room.spectatorMessages = [];
       room.secretWord = null;
-      room.imposterHintsCurrent.clear();
-      room.imposterHintsAll = [];
-      room.imposterPrompt = '';
+      room.imposterTurnQueue = [];
+      room.imposterTurnIndex = 0;
+      room.imposterCurrentStep = 'asking';
+      room.imposterCurrentQuestion = null;
+      room.imposterCurrentQuestionViaVoice = false;
+      room.imposterQaLog = [];
       room.imposterGuessOptions = [];
       room.imposterGuessedWord = null;
       room.caughtImposterUsername = null;
@@ -2023,6 +2162,8 @@ async function bootstrap() {
         player.chatCountThisRound = 0;
         player.lastVoteAction = 'none';
         player.lastVoteTargetName = null;
+        player.hasRevealedReady = false;
+        player.lastScoreDelta = 0;
         const sids = userSockets.get(player.username);
         if (sids) {
           for (const sid of sids) {
@@ -2032,7 +2173,7 @@ async function bootstrap() {
       }
 
       renumberSeats(room);
-      pushSystemMessage(room, '🔄 تم تجهيز اللوبي لجولة جديدة!');
+      pushSystemMessage(room, '🔄 تم تجهيز اللوبي لجولة جديدة مع حفظ النقاط!');
       emitRoomState(room);
     });
 
@@ -2107,10 +2248,10 @@ async function bootstrap() {
       }
     );
 
-    // Imposter Submit Hint
+    // Imposter Turn-by-Turn Q&A: Asker submits a question
     socket.on(
-      'imposter:submit-hint',
-      (payload: { text?: string; viaVoice?: boolean }, ack?: (res: { ok: boolean; error?: string }) => void) => {
+      'imposter:ask',
+      (payload: { question?: string; viaVoice?: boolean }, ack?: (res: { ok: boolean; error?: string }) => void) => {
         const currentUser = getUsername();
         const code = userActiveRoom.get(currentUser);
         if (!code || !rooms.has(code)) {
@@ -2118,54 +2259,162 @@ async function bootstrap() {
           return;
         }
         const room = rooms.get(code)!;
-        if (room.gameType !== 'imposter' || room.phase !== 'hints') {
-          ack?.({ ok: false, error: 'مرحلة التلميحات غير فعّالة الآن.' });
+        if (room.gameType !== 'imposter' || room.phase !== 'qa' || room.imposterCurrentStep !== 'asking') {
+          ack?.({ ok: false, error: 'ليس وقت طرح سؤال الآن.' });
           return;
         }
-        const actor = room.players.get(currentUser);
-        if (!actor || !actor.alive) {
-          ack?.({ ok: false, error: 'اللاعبون الأحياء فقط يمكنهم تقديم التلميح.' });
+        const turn = room.imposterTurnQueue[room.imposterTurnIndex];
+        if (!turn || turn.askerUsername !== currentUser) {
+          ack?.({ ok: false, error: 'ليس دورك في السؤال الآن.' });
           return;
         }
 
         const viaVoice = Boolean(payload?.viaVoice);
-        const cleanText = viaVoice
-          ? 'تلميح صوتي عبر المايك 🎙️'
-          : typeof payload?.text === 'string'
-          ? payload.text.trim().replace(/\s+/g, ' ').slice(0, 60)
+        const cleanQ = viaVoice
+          ? 'سأل بالصوت عبر المايك 🎙️'
+          : typeof payload?.question === 'string'
+          ? payload.question.trim().replace(/\s+/g, ' ').slice(0, 120)
           : '';
 
-        if (!cleanText) {
-          ack?.({ ok: false, error: 'اكتب تلميحاً قصيراً أو اختر التلميح الصوتي.' });
+        if (!cleanQ) {
+          ack?.({ ok: false, error: 'اكتب سؤالك أو اختر من الأسئلة الجاهزة.' });
           return;
         }
 
-        const entry: ImposterHintEntry = {
-          username: actor.username,
-          displayName: actor.displayName,
-          text: cleanText,
-          viaVoice,
-          round: room.round,
-        };
-
-        const existingIdx = room.imposterHintsAll.findIndex(
-          (h) => h.username === actor.username && h.round === room.round
-        );
-        if (existingIdx >= 0) {
-          room.imposterHintsAll[existingIdx] = entry;
-        } else {
-          room.imposterHintsAll.push(entry);
-        }
-        room.imposterHintsCurrent.set(actor.username, entry);
-
+        room.imposterCurrentQuestion = cleanQ;
+        room.imposterCurrentQuestionViaVoice = viaVoice;
+        room.imposterCurrentStep = 'answering';
+        pushSystemMessage(room, `❓ ${turn.askerName} يسأل ${turn.targetName}: "${cleanQ}"`);
+        startCurrentImposterTurnTimer(room);
         emitRoomState(room);
         ack?.({ ok: true });
-
-        if (areAllImposterHintsSubmitted(room)) {
-          finishImposterHintsPhase(room);
-        }
       }
     );
+
+    // Imposter Turn-by-Turn Q&A: Target answers the question
+    socket.on(
+      'imposter:answer',
+      (payload: { answer?: string; viaVoice?: boolean }, ack?: (res: { ok: boolean; error?: string }) => void) => {
+        const currentUser = getUsername();
+        const code = userActiveRoom.get(currentUser);
+        if (!code || !rooms.has(code)) {
+          ack?.({ ok: false, error: 'الغرفة غير موجودة.' });
+          return;
+        }
+        const room = rooms.get(code)!;
+        if (room.gameType !== 'imposter' || room.phase !== 'qa' || room.imposterCurrentStep !== 'answering') {
+          ack?.({ ok: false, error: 'ليس وقت الإجابة الآن.' });
+          return;
+        }
+        const turn = room.imposterTurnQueue[room.imposterTurnIndex];
+        if (!turn || turn.targetUsername !== currentUser) {
+          ack?.({ ok: false, error: 'هذا السؤال موجّه للاعب آخر.' });
+          return;
+        }
+
+        const viaVoice = Boolean(payload?.viaVoice);
+        const cleanA = viaVoice
+          ? 'أجاب بالصوت عبر المايك 🎙️'
+          : typeof payload?.answer === 'string'
+          ? payload.answer.trim().replace(/\s+/g, ' ').slice(0, 120)
+          : '';
+
+        if (!cleanA) {
+          ack?.({ ok: false, error: 'اكتب إجابتك أو اختر الإجابة الصوتية.' });
+          return;
+        }
+
+        room.imposterQaLog.push({
+          id: makeMessageId(),
+          turnNumber: room.imposterTurnIndex + 1,
+          askerUsername: turn.askerUsername,
+          askerName: turn.askerName,
+          targetUsername: turn.targetUsername,
+          targetName: turn.targetName,
+          question: room.imposterCurrentQuestion || 'سؤال صوتي 🎙️',
+          questionViaVoice: room.imposterCurrentQuestionViaVoice,
+          answer: cleanA,
+          answerViaVoice: viaVoice,
+        });
+
+        room.spokeLastDay.add(currentUser);
+        pushSystemMessage(room, `💬 جواب ${turn.targetName}: "${cleanA}"`);
+        ack?.({ ok: true });
+        advanceImposterTurn(room);
+      }
+    );
+
+    // Edit Own Previous Q&A Answer (during qa or day)
+    socket.on(
+      'imposter:edit-answer',
+      (payload: { entryId?: string; answer?: string }, ack?: (res: { ok: boolean; error?: string }) => void) => {
+        const currentUser = getUsername();
+        const code = userActiveRoom.get(currentUser);
+        if (!code || !rooms.has(code)) return;
+        const room = rooms.get(code)!;
+        if (room.gameType !== 'imposter' || (room.phase !== 'qa' && room.phase !== 'day')) return;
+        const entry = room.imposterQaLog.find((e) => e.id === payload?.entryId);
+        if (!entry || entry.targetUsername !== currentUser) {
+          ack?.({ ok: false, error: 'لا يمكنك تعديل هذه الإجابة.' });
+          return;
+        }
+        const cleanA =
+          typeof payload?.answer === 'string'
+            ? payload.answer.trim().replace(/\s+/g, ' ').slice(0, 120)
+            : '';
+        if (!cleanA) {
+          ack?.({ ok: false, error: 'اكتب الإجابة الجديدة.' });
+          return;
+        }
+        entry.answer = cleanA;
+        entry.answerViaVoice = false;
+        entry.edited = true;
+        emitRoomState(room);
+        ack?.({ ok: true });
+      }
+    );
+
+    // Host Skip Current Turn or Jump Straight to Discussion
+    socket.on('imposter:skip-turn', () => {
+      const currentUser = getUsername();
+      const code = userActiveRoom.get(currentUser);
+      if (!code || !rooms.has(code)) return;
+      const room = rooms.get(code)!;
+      if (room.gameType !== 'imposter' || room.phase !== 'qa') return;
+      const turn = room.imposterTurnQueue[room.imposterTurnIndex];
+      const canSkip =
+        room.hostUsername === currentUser ||
+        turn?.askerUsername === currentUser ||
+        turn?.targetUsername === currentUser;
+      if (!canSkip) return;
+
+      if (turn) {
+        room.imposterQaLog.push({
+          id: makeMessageId(),
+          turnNumber: room.imposterTurnIndex + 1,
+          askerUsername: turn.askerUsername,
+          askerName: turn.askerName,
+          targetUsername: turn.targetUsername,
+          targetName: turn.targetName,
+          question: room.imposterCurrentQuestion || 'تم تخطي السؤال بالصوت / سريعاً',
+          questionViaVoice: room.imposterCurrentQuestionViaVoice,
+          answer: 'تم تخطي الدور للنقاش',
+          answerViaVoice: false,
+        });
+      }
+      advanceImposterTurn(room);
+    });
+
+    socket.on('imposter:to-discussion', () => {
+      const currentUser = getUsername();
+      const code = userActiveRoom.get(currentUser);
+      if (!code || !rooms.has(code)) return;
+      const room = rooms.get(code)!;
+      if (room.gameType !== 'imposter' || room.phase !== 'qa') return;
+      if (room.hostUsername !== currentUser) return;
+      clearRoomTimer(room);
+      enterVotingPhase(room);
+    });
 
     // Caught Imposter Guesses the Secret Word
     socket.on(
@@ -2183,7 +2432,7 @@ async function bootstrap() {
           return;
         }
         if (room.caughtImposterUsername !== currentUser) {
-          ack?.({ ok: false, error: 'فقط الإمبوستر المكشوف يمكنه التخمين.' });
+          ack?.({ ok: false, error: 'فقط اللاعب برا السالفة يمكنه التخمين.' });
           return;
         }
 
@@ -2200,13 +2449,14 @@ async function bootstrap() {
           finishGame(
             room,
             'imposter',
-            `سرق الإمبوستر (${room.caughtImposterName}) الفوز! خمّن الكلمة السرية (${room.secretWord}) بنجاح!`
+            `🔥 سرق برا السالفة (${room.caughtImposterName}) الفوز! خمّن الكلمة السرية (${room.secretWord}) صح!`,
+            true
           );
         } else {
           finishGame(
             room,
             'insiders',
-            `فاز اللاعبون (داخل السالفة)! اختار ${room.caughtImposterName} كلمة "${guessed}" بينما الكلمة السرية كانت "${room.secretWord}".`
+            `فاز اللاعبون (داخل السالفة)! اختار ${room.caughtImposterName} "${guessed}" بينما الكلمة السرية كانت "${room.secretWord}".`
           );
         }
       }
@@ -2603,6 +2853,13 @@ async function bootstrap() {
           data: payload.data,
         });
       }
+    });
+
+    socket.on('webrtc:reconnect', () => {
+      const fromUsername = getUsername();
+      const code = userActiveRoom.get(fromUsername);
+      if (!code || !rooms.has(code)) return;
+      socket.to(`room:${code}`).emit('webrtc:reconnect', { username: fromUsername });
     });
 
     // Disconnect with Reconnect Grace Window

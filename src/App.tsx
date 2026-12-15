@@ -27,7 +27,7 @@ import type {
   PublicUser,
   RoomStatePayload,
 } from './types.ts';
-import { playGameSound } from './utils/sound.ts';
+import { playGameSound, setVoiceCaptureActive } from './utils/sound.ts';
 
 type ActiveModal = 'about' | 'settings' | 'rules' | 'friends' | 'search' | 'qr' | null;
 
@@ -41,8 +41,6 @@ const INITIAL_PRIVATE_STATE: PrivateGameStatePayload = {
   imposterRole: null,
   secretWord: null,
   imposterTeammates: [],
-  myHintSubmitted: false,
-  myHintText: null,
   dayVoteChoice: null,
   spectatorMessages: [],
   deathReason: null,
@@ -102,7 +100,7 @@ export default function App() {
     toastTimerRef.current = setTimeout(() => setToast(null), 3500);
   }, []);
 
-  // Global tactile click SFX for every button/interactive press
+  // Global tactile click SFX (skips Mic/Voice buttons via data-no-click-sfx so mobile/PWA audio session never collides with getUserMedia)
   useEffect(() => {
     const handlePointerClick = (e: MouseEvent) => {
       if (globalMuteRef.current) return;
@@ -110,6 +108,7 @@ export default function App() {
       if (!target) return;
       const btn = target.closest('button, [role="button"], a[href]');
       if (!btn) return;
+      if (btn.closest('[data-no-click-sfx="true"]')) return;
       if ((btn as HTMLButtonElement).disabled) return;
       playGameSound('click', false);
     };
@@ -126,6 +125,11 @@ export default function App() {
     globalMute,
     onNotify: showToast,
   });
+
+  useEffect(() => {
+    setVoiceCaptureActive(voice.micActive);
+    return () => setVoiceCaptureActive(false);
+  }, [voice.micActive]);
 
   useEffect(() => {
     if (!token || !user) {
@@ -276,7 +280,9 @@ export default function App() {
         setShowRoleModal(true);
         playGameSound('reveal', globalMute);
         if (wasLobby) {
-          showToast(tr('بدأت اللعبة الآن! اكشف بطاقتك السرية', 'Match started! Reveal your secret card'));
+          showToast(
+            tr('بدأت اللعبة الآن! اكشف بطاقتك السرية', 'Match started! Reveal your secret card')
+          );
           try {
             navigator.vibrate?.([120, 60, 120]);
           } catch {
@@ -286,7 +292,7 @@ export default function App() {
       } else if (room.phase === 'night') {
         setShowRoleModal(false);
         playGameSound('night', globalMute);
-      } else if (room.phase === 'hints') {
+      } else if (room.phase === 'qa') {
         setShowRoleModal(false);
         playGameSound('day', globalMute);
       } else if (room.phase === 'day') {
@@ -318,6 +324,8 @@ export default function App() {
     privateState.imposterRole,
     globalMute,
     room,
+    showToast,
+    tr,
   ]);
 
   const handleCreateRoom = (gameType: GameType) => {
@@ -353,6 +361,7 @@ export default function App() {
   const handleUpdateRoomSettings = (settings: {
     imposterCategory?: ImposterCategoryId;
     imposterCountSetting?: 1 | 2;
+    imposterQaRounds?: 1 | 2;
     mafiaClueMode?: MafiaClueMode;
   }) => {
     socket?.emit('room:update-settings', settings);
@@ -364,6 +373,10 @@ export default function App() {
         showToast(res?.error || 'تعذر بدء اللعبة.', true);
       }
     });
+  };
+
+  const handleReadyReveal = () => {
+    socket?.emit('game:ready-reveal');
   };
 
   const handleNightAction = (targetUsername: string) => {
@@ -391,15 +404,47 @@ export default function App() {
     );
   };
 
-  const handleSubmitHint = (payload: { text?: string; viaVoice?: boolean }) => {
-    socket?.emit('imposter:submit-hint', payload, (res: { ok: boolean; error?: string }) => {
+  const handleImposterAsk = (payload: { question?: string; viaVoice?: boolean }) => {
+    socket?.emit('imposter:ask', payload, (res: { ok: boolean; error?: string }) => {
       if (!res?.ok) {
-        showToast(res?.error || 'تعذر إرسال التلميح.', true);
+        showToast(res?.error || 'تعذر إرسال السؤال.', true);
       } else {
         playGameSound('clue', globalMuteRef.current);
-        showToast('تم حفظ تلميحك.');
       }
     });
+  };
+
+  const handleImposterAnswer = (payload: { answer?: string; viaVoice?: boolean }) => {
+    socket?.emit('imposter:answer', payload, (res: { ok: boolean; error?: string }) => {
+      if (!res?.ok) {
+        showToast(res?.error || 'تعذر إرسال الإجابة.', true);
+      } else {
+        playGameSound('vote', globalMuteRef.current);
+      }
+    });
+  };
+
+  const handleImposterEditAnswer = (entryId: string, answer: string) => {
+    socket?.emit(
+      'imposter:edit-answer',
+      { entryId, answer },
+      (res: { ok: boolean; error?: string }) => {
+        if (!res?.ok) {
+          showToast(res?.error || 'تعذر تعديل الإجابة.', true);
+        } else {
+          playGameSound('clue', globalMuteRef.current);
+          showToast('تم تعديل إجابتك.');
+        }
+      }
+    );
+  };
+
+  const handleImposterSkipTurn = () => {
+    socket?.emit('imposter:skip-turn');
+  };
+
+  const handleImposterToDiscussion = () => {
+    socket?.emit('imposter:to-discussion');
   };
 
   const handleGuessWord = (word: string) => {
@@ -507,13 +552,16 @@ export default function App() {
         unreadDmCount={unreadDmCount}
         onToggleMute={() => setGlobalMute((m) => !m)}
         onOpenModal={(m) => setActiveModal(m)}
+        onOpenDM={handleOpenDMDrawer}
         onGoHome={handleLeaveRoom}
       />
 
       {reconnecting && user && (
         <div className="sticky top-14 z-30 flex items-center justify-center gap-2 bg-[#F4A922] px-4 py-2 text-xs font-extrabold text-[#1D1330] shadow-lg">
           <RefreshCw className="h-4 w-4 animate-spin" />
-          <span>{tr('جاري إعادة الاتصال بالخادم واستعادة الغرفة...', 'Reconnecting to server and restoring room...')}</span>
+          <span>
+            {tr('جاري إعادة الاتصال بالخادم واستعادة الغرفة...', 'Reconnecting to server and restoring room...')}
+          </span>
         </div>
       )}
 
@@ -545,6 +593,8 @@ export default function App() {
             myUsername={user.username}
             micActive={voice.micActive}
             micLevel={voice.micLevel}
+            voiceStatus={voice.voiceStatus}
+            voiceError={voice.voiceError}
             needsAudioUnlock={voice.needsAudioUnlock}
             connectedPeersCount={voice.connectedPeersCount}
             mutedPeers={voice.mutedPeers}
@@ -567,7 +617,11 @@ export default function App() {
             timerSeconds={timerSeconds}
             micActive={voice.micActive}
             micLevel={voice.micLevel}
+            voiceStatus={voice.voiceStatus}
+            voiceError={voice.voiceError}
             needsAudioUnlock={voice.needsAudioUnlock}
+            connectedPeersCount={voice.connectedPeersCount}
+            mutedPeers={voice.mutedPeers}
             showRoleModal={showRoleModal}
             roleCardFlipped={roleCardFlipped}
             spectatingDead={spectatingDead}
@@ -581,11 +635,17 @@ export default function App() {
               setRoleCardFlipped(true);
               setShowRoleModal(true);
             }}
+            onReadyReveal={handleReadyReveal}
             onToggleMic={voice.toggleMic}
             onUnlockAudio={voice.unlockAudio}
             onReconnectVoice={voice.reconnectVoice}
+            onTogglePeerMute={voice.togglePeerMute}
             onNightAction={handleNightAction}
-            onSubmitHint={handleSubmitHint}
+            onImposterAsk={handleImposterAsk}
+            onImposterAnswer={handleImposterAnswer}
+            onImposterEditAnswer={handleImposterEditAnswer}
+            onImposterSkipTurn={handleImposterSkipTurn}
+            onImposterToDiscussion={handleImposterToDiscussion}
             onGuessWord={handleGuessWord}
             onAccuse={handleAccuse}
             onClearAccuse={handleClearAccuse}

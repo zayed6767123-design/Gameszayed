@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   Copy,
   Crown,
@@ -12,12 +13,18 @@ import {
   Send,
   Share2,
   SlidersHorizontal,
+  Trophy,
   UserMinus,
   Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { IMPOSTER_CATEGORY_LABELS, type ImposterCategoryId } from '../data/imposterWords.ts';
+import {
+  IMPOSTER_CATEGORY_LABELS,
+  IMPOSTER_CATEGORY_LABELS_EN,
+  type ImposterCategoryId,
+} from '../data/imposterWords.ts';
+import type { VoiceStatus } from '../hooks/useVoiceChat.ts';
 import { useLang } from '../i18n.tsx';
 import type { MafiaClueMode, RoomStatePayload } from '../types.ts';
 import { getInitialsAvatar } from '../utils/sound.ts';
@@ -27,6 +34,8 @@ interface LobbyViewProps {
   myUsername: string;
   micActive: boolean;
   micLevel: number;
+  voiceStatus: VoiceStatus;
+  voiceError: string | null;
   needsAudioUnlock: boolean;
   connectedPeersCount: number;
   mutedPeers: Set<string>;
@@ -38,6 +47,7 @@ interface LobbyViewProps {
   onUpdateSettings: (settings: {
     imposterCategory?: ImposterCategoryId;
     imposterCountSetting?: 1 | 2;
+    imposterQaRounds?: 1 | 2;
     mafiaClueMode?: MafiaClueMode;
   }) => void;
   onStartGame: () => void;
@@ -51,6 +61,8 @@ export function LobbyView({
   myUsername,
   micActive,
   micLevel,
+  voiceStatus,
+  voiceError,
   needsAudioUnlock,
   connectedPeersCount,
   mutedPeers,
@@ -65,7 +77,7 @@ export function LobbyView({
   onSendChat,
   onNotify,
 }: LobbyViewProps) {
-  const { tr } = useLang();
+  const { isEn, tr } = useLang();
   const [chatText, setChatText] = useState('');
   const [copied, setCopied] = useState(false);
   const [mobileTab, setMobileTab] = useState<'players' | 'chat'>('players');
@@ -77,8 +89,10 @@ export function LobbyView({
   const minPlayers = isImposter ? 3 : 4;
   const maxPlayers = isImposter ? 12 : 14;
   const canStart = room.players.length >= minPlayers;
+  const categoryLabels = isEn ? IMPOSTER_CATEGORY_LABELS_EN : IMPOSTER_CATEGORY_LABELS;
 
-  const unreadChat = mobileTab === 'chat' ? 0 : Math.max(0, room.roomMessages.length - seenMsgCount);
+  const unreadChat =
+    mobileTab === 'chat' ? 0 : Math.max(0, room.roomMessages.length - seenMsgCount);
 
   useEffect(() => {
     if (mobileTab === 'chat') {
@@ -121,7 +135,7 @@ export function LobbyView({
         });
         return;
       } catch {
-        // fallback to clipboard
+        // Fallback to clipboard
       }
     }
 
@@ -146,35 +160,45 @@ export function LobbyView({
     return tr('دليل واحد (عادي)', '1 clue (Standard)');
   };
 
+  const activeCategoryDisplay =
+    categoryLabels[room.imposterCategory] || room.activeCategoryLabel;
+
   return (
     <div className="mx-auto w-full max-w-6xl px-3 py-3 pb-24 sm:px-4 sm:py-5 lg:pb-8">
       <div className="grid gap-4 lg:grid-cols-12">
         {/* Main Column */}
         <div className="space-y-3 lg:col-span-7">
-          {/* Room Header Card */}
+          {/* Room Header & Voice Card */}
           <div className="card-board rounded-2xl p-4 sm:p-5">
-            <div className="flex items-start justify-between gap-2">
+            <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[#B8ACCF]">
-                  {isImposter ? tr('غرفة برا السالفة', 'Imposter Room') : tr('غرفة المافيا', 'Mafia Room')} ·{' '}
-                  {tr('كود الغرفة', 'Room Code')}
+                  {isImposter ? tr('غرفة برا السالفة', 'Imposter Room') : tr('غرفة المافيا', 'Mafia Room')}{' '}
+                  · {tr('كود الغرفة', 'Room Code')}
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-2">
-                  <span className="font-latin text-3xl font-extrabold tracking-[0.16em] text-[#F4A922]">
+                  <span
+                    dir="ltr"
+                    className="font-latin text-3xl font-extrabold tracking-[0.16em] text-[#F4A922]"
+                  >
                     {room.code}
                   </span>
                   <button
                     type="button"
                     onClick={handleCopyCode}
-                    className="flex min-h-[40px] items-center gap-1.5 rounded-xl border-2 border-[#4B3573] bg-[#130C21] px-3 text-xs font-bold text-[#FAF3E3] transition hover:border-[#F4A922]"
+                    className="flex min-h-[42px] items-center gap-1.5 rounded-xl border-2 border-[#4B3573] bg-[#130C21] px-3 text-xs font-bold text-[#FAF3E3] transition hover:border-[#F4A922]"
                   >
-                    {copied ? <Check className="h-3.5 w-3.5 text-[#F4A922]" /> : <Copy className="h-3.5 w-3.5 text-[#F4A922]" />}
+                    {copied ? (
+                      <Check className="h-3.5 w-3.5 text-[#F4A922]" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5 text-[#F4A922]" />
+                    )}
                     <span>{copied ? tr('نُسخ', 'Copied') : tr('نسخ', 'Copy')}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleShareRoom()}
-                    className="flex min-h-[40px] items-center gap-1.5 rounded-xl border-2 border-[#F4A922] bg-[#F4A922]/15 px-3 text-xs font-bold text-[#F4A922] transition hover:bg-[#F4A922]/25"
+                    className="flex min-h-[42px] items-center gap-1.5 rounded-xl border-2 border-[#F4A922] bg-[#F4A922]/15 px-3 text-xs font-bold text-[#F4A922] transition hover:bg-[#F4A922]/25"
                   >
                     <Share2 className="h-3.5 w-3.5" />
                     <span>{tr('دعوة', 'Invite')}</span>
@@ -185,30 +209,39 @@ export function LobbyView({
               <button
                 type="button"
                 onClick={onLeaveRoom}
-                className="flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-xl border-2 border-[#E84855] bg-[#E84855]/15 px-3 text-xs font-bold text-[#FFD4D8] transition hover:bg-[#E84855]/30"
+                className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border-2 border-[#E84855] bg-[#E84855]/15 px-3 text-xs font-bold text-[#FFD4D8] transition hover:bg-[#E84855]/30"
               >
-                <LogOut className="h-4 w-4" />
+                <LogOut className="h-4 w-4 rtl:rotate-180" />
                 <span>{tr('خروج', 'Leave')}</span>
               </button>
             </div>
 
-            {/* Voice Controls Row */}
+            {/* Voice Controls Row (data-no-click-sfx keeps OS audio session clean in PWAs) */}
             <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-[#4B3573] pt-3">
               <button
                 type="button"
+                data-no-click-sfx="true"
                 onClick={onToggleMic}
-                className={`font-display flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl px-4 text-xs font-extrabold sm:flex-none sm:text-sm ${
+                disabled={voiceStatus === 'requesting'}
+                className={`font-display flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl px-4 text-xs font-extrabold transition sm:flex-none sm:text-sm ${
                   micActive
                     ? 'btn-gold'
                     : 'border-2 border-[#4B3573] bg-[#130C21] text-[#FAF3E3] hover:border-[#F4A922]'
-                }`}
+                } disabled:opacity-60`}
               >
                 {micActive ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
-                <span>{micActive ? tr('المايك مفتوح', 'Mic On') : tr('تشغيل المايك', 'Turn On Mic')}</span>
+                <span>
+                  {voiceStatus === 'requesting'
+                    ? tr('جاري طلب المايك...', 'Requesting Mic...')
+                    : micActive
+                    ? tr('المايك مفتوح', 'Mic On')
+                    : tr('تشغيل المايك', 'Turn On Mic')}
+                </span>
               </button>
 
               <button
                 type="button"
+                data-no-click-sfx="true"
                 onClick={onReconnectVoice}
                 title={tr('تحديث الصوت', 'Refresh Voice')}
                 aria-label={tr('تحديث الصوت', 'Refresh Voice')}
@@ -221,6 +254,7 @@ export function LobbyView({
               {needsAudioUnlock && (
                 <button
                   type="button"
+                  data-no-click-sfx="true"
                   onClick={onUnlockAudio}
                   className="btn-gold flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-extrabold sm:w-auto"
                 >
@@ -242,6 +276,13 @@ export function LobbyView({
                 <span className="font-latin">
                   {tr(`متصلين: ${connectedPeersCount}`, `Connected: ${connectedPeersCount}`)}
                 </span>
+              </div>
+            )}
+
+            {voiceError && (
+              <div className="mt-2.5 flex items-start gap-2 rounded-xl border border-[#E84855] bg-[#2D1724] px-3 py-2.5 text-xs font-semibold text-[#FFD4D8]">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#E84855]" />
+                <span className="leading-relaxed">{voiceError}</span>
               </div>
             )}
           </div>
@@ -284,12 +325,13 @@ export function LobbyView({
           <div className={mobileTab === 'players' ? 'space-y-3' : 'hidden lg:block lg:space-y-3'}>
             {isImposter ? (
               <div className="card-board rounded-2xl p-4">
-                <div className="mb-2.5 flex items-center gap-1.5 text-xs font-bold text-[#F4A922]">
+                <div className="mb-3 flex items-center gap-1.5 text-xs font-bold text-[#F4A922]">
                   <SlidersHorizontal className="h-4 w-4" />
                   <span>{tr('إعدادات برا السالفة', 'Imposter Settings')}</span>
                 </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="sm:col-span-1">
                     <label className="mb-1 block text-xs font-semibold text-[#B8ACCF]">
                       {tr('فئة الكلمات', 'Word Category')}
                     </label>
@@ -297,11 +339,13 @@ export function LobbyView({
                       <select
                         value={room.imposterCategory}
                         onChange={(e) =>
-                          onUpdateSettings({ imposterCategory: e.target.value as ImposterCategoryId })
+                          onUpdateSettings({
+                            imposterCategory: e.target.value as ImposterCategoryId,
+                          })
                         }
                         className="min-h-[46px] w-full rounded-xl border-2 border-[#4B3573] bg-[#130C21] px-3 text-sm font-bold text-[#FAF3E3] focus:border-[#F4A922] focus:outline-none"
                       >
-                        {Object.entries(IMPOSTER_CATEGORY_LABELS).map(([id, label]) => (
+                        {Object.entries(categoryLabels).map(([id, label]) => (
                           <option key={id} value={id}>
                             {label}
                           </option>
@@ -309,17 +353,17 @@ export function LobbyView({
                       </select>
                     ) : (
                       <div className="flex min-h-[46px] items-center rounded-xl border-2 border-[#4B3573] bg-[#130C21] px-3 text-sm font-bold text-[#FAF3E3]">
-                        {room.activeCategoryLabel}
+                        {activeCategoryDisplay}
                       </div>
                     )}
                   </div>
 
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-[#B8ACCF]">
-                      {tr('عدد اللي برا السالفة', 'Imposters Count')}
+                      {tr('عدد برا السالفة', 'Imposters')}
                     </label>
                     {isHost ? (
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-2 gap-1.5">
                         <button
                           type="button"
                           onClick={() => onUpdateSettings({ imposterCountSetting: 1 })}
@@ -348,6 +392,44 @@ export function LobbyView({
                         {room.imposterCountSetting === 2 && room.players.length >= 7
                           ? tr('2 برا السالفة', '2 Imposters')
                           : tr('1 برا السالفة', '1 Imposter')}
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-[#B8ACCF]">
+                      {tr('جولات الأسئلة', 'Q&A Rounds')}
+                    </label>
+                    {isHost ? (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onUpdateSettings({ imposterQaRounds: 1 })}
+                          className={`font-display min-h-[46px] rounded-xl border-2 text-xs font-extrabold transition ${
+                            room.imposterQaRounds === 1
+                              ? 'border-[#120E1B] bg-[#F4A922] text-[#1D1330]'
+                              : 'border-[#4B3573] bg-[#130C21] text-[#B8ACCF]'
+                          }`}
+                        >
+                          {tr('جولة', '1 Round')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onUpdateSettings({ imposterQaRounds: 2 })}
+                          className={`font-display min-h-[46px] rounded-xl border-2 text-xs font-extrabold transition ${
+                            room.imposterQaRounds === 2
+                              ? 'border-[#120E1B] bg-[#F4A922] text-[#1D1330]'
+                              : 'border-[#4B3573] bg-[#130C21] text-[#B8ACCF]'
+                          }`}
+                        >
+                          {tr('جولتان', '2 Rounds')}
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex min-h-[46px] items-center rounded-xl border-2 border-[#4B3573] bg-[#130C21] px-3 text-sm font-bold text-[#FAF3E3]">
+                        {room.imposterQaRounds === 2
+                          ? tr('جولتان أسئلة', '2 Q&A Rounds')
+                          : tr('جولة أسئلة واحدة', '1 Q&A Round')}
                       </div>
                     )}
                   </div>
@@ -385,7 +467,10 @@ export function LobbyView({
                   </div>
                 ) : (
                   <p className="text-xs text-[#B8ACCF]">
-                    {tr('يمكن للمضيف أيضاً تعديل الأدلة أو إضافة دليل أثناء النقاش.', 'Host can also edit or add clues during day discussion.')}
+                    {tr(
+                      'يمكن للمضيف أيضاً تعديل الأدلة أو إضافة دليل أثناء النقاش.',
+                      'Host can also edit or add clues during day discussion.'
+                    )}
                   </p>
                 )}
               </div>
@@ -443,21 +528,39 @@ export function LobbyView({
                             </span>
                             {player.isHost && <Crown className="h-3.5 w-3.5 shrink-0 text-[#F4A922]" />}
                           </div>
-                          <div className="text-xs text-[#B8ACCF]">
-                            {player.online ? tr('متصل', 'Online') : tr('يعيد الاتصال', 'Reconnecting')}
-                            {' · '}
-                            {player.micActive ? tr('مايك مفتوح', 'Mic on') : tr('مايك مغلق', 'Mic off')}
+                          <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#B8ACCF]">
+                            <span>
+                              {player.online ? tr('متصل', 'Online') : tr('يعيد الاتصال', 'Reconnecting')}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {player.micActive ? tr('مايك مفتوح', 'Mic on') : tr('مايك مغلق', 'Mic off')}
+                            </span>
+                            {player.score > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="inline-flex items-center gap-1 font-bold text-[#F4A922]">
+                                  <Trophy className="h-3 w-3" />
+                                  {player.score}
+                                </span>
+                              </>
+                            )}
                           </div>
                         </div>
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-1">
+                      <div className="flex shrink-0 items-center gap-1.5">
                         {!isSelf && (
                           <button
                             type="button"
+                            data-no-click-sfx="true"
                             onClick={() => onTogglePeerMute(player.username)}
-                            aria-label={isPeerMuted ? tr('إلغاء كتم اللاعب', 'Unmute player') : tr('كتم اللاعب', 'Mute player')}
-                            className={`flex min-h-[42px] min-w-[42px] items-center justify-center rounded-xl border transition ${
+                            aria-label={
+                              isPeerMuted
+                                ? tr('إلغاء كتم اللاعب', 'Unmute player')
+                                : tr('كتم اللاعب', 'Mute player')
+                            }
+                            className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border transition ${
                               isPeerMuted
                                 ? 'border-[#E84855] bg-[#E84855]/20 text-[#FFD4D8]'
                                 : 'border-[#4B3573] bg-[#2A1C45] text-[#F4A922]'
@@ -472,7 +575,7 @@ export function LobbyView({
                             type="button"
                             onClick={() => onKickPlayer(player.username)}
                             aria-label={tr('طرد اللاعب', 'Kick player')}
-                            className="flex min-h-[42px] min-w-[42px] items-center justify-center rounded-xl border border-[#4B3573] bg-[#2A1C45] text-[#B8ACCF] hover:border-[#E84855] hover:text-[#FFD4D8]"
+                            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[#4B3573] bg-[#2A1C45] text-[#B8ACCF] hover:border-[#E84855] hover:text-[#FFD4D8]"
                           >
                             <UserMinus className="h-4 w-4" />
                           </button>
@@ -493,7 +596,9 @@ export function LobbyView({
                   >
                     <Play className="h-5 w-5 fill-current" />
                     <span>
-                      {isImposter ? tr('ابدأ جولة برا السالفة الآن', 'Start Imposter Match') : tr('ابدأ لعبة المافيا الآن', 'Start Mafia Match')}
+                      {isImposter
+                        ? tr('ابدأ جولة برا السالفة الآن', 'Start Imposter Match')
+                        : tr('ابدأ لعبة المافيا الآن', 'Start Mafia Match')}
                     </span>
                   </button>
                 ) : (
@@ -503,6 +608,38 @@ export function LobbyView({
                 )}
               </div>
             </div>
+
+            {room.players.some((p) => p.score > 0) && (
+              <div className="card-board rounded-2xl p-4">
+                <div className="mb-2.5 flex items-center gap-2 text-xs font-extrabold text-[#F4A922] sm:text-sm">
+                  <Trophy className="h-4 w-4" />
+                  <span>{tr('لستة النقاط في الغرفة', 'Room Leaderboard')}</span>
+                </div>
+                <div className="space-y-1.5">
+                  {[...room.players]
+                    .sort((a, b) => b.score - a.score || a.seatNumber - b.seatNumber)
+                    .map((p, idx) => {
+                      const rankBadge = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
+                      return (
+                        <div
+                          key={p.username}
+                          className="flex items-center justify-between rounded-xl border border-[#4B3573] bg-[#130C21] px-3 py-2 text-xs sm:text-sm"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="font-latin w-6 shrink-0 text-center font-extrabold text-[#F4A922]">
+                              {rankBadge}
+                            </span>
+                            <span className="truncate font-bold text-[#FAF3E3]">{p.displayName}</span>
+                          </div>
+                          <span className="font-latin shrink-0 font-extrabold text-[#F4A922]">
+                            {p.score} {tr('نقطة', 'pts')}
+                          </span>
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -542,7 +679,11 @@ export function LobbyView({
                         : 'border-[#4B3573] bg-[#130C21] text-[#FAF3E3]'
                     }`}
                   >
-                    <div className={`mb-0.5 text-[11px] font-bold ${mine ? 'text-[#5C3A00]' : 'text-[#F4A922]'}`}>
+                    <div
+                      className={`mb-0.5 text-[11px] font-bold ${
+                        mine ? 'text-[#5C3A00]' : 'text-[#F4A922]'
+                      }`}
+                    >
                       {mine ? tr('أنت', 'You') : msg.senderName}
                     </div>
                     <div className="break-words leading-relaxed">{msg.text}</div>
@@ -566,7 +707,7 @@ export function LobbyView({
               aria-label={tr('إرسال رسالة', 'Send message')}
               className="btn-gold flex min-h-[46px] min-w-[46px] items-center justify-center rounded-xl"
             >
-              <Send className="h-4 w-4" />
+              <Send className="h-4 w-4 rtl:rotate-180" />
             </button>
           </form>
         </div>

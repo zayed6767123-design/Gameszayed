@@ -12,7 +12,10 @@ export type ImposterCategoryId =
 export interface ImposterCategoryDef {
   id: Exclude<ImposterCategoryId, 'random'>;
   label: string;
+  labelEn: string;
   words: string[];
+  quickQuestions: string[];
+  quickQuestionsEn: string[];
 }
 
 export const IMPOSTER_CATEGORY_LABELS: Record<ImposterCategoryId, string> = {
@@ -27,10 +30,23 @@ export const IMPOSTER_CATEGORY_LABELS: Record<ImposterCategoryId, string> = {
   entertainment: 'أفلام وأنمي',
 };
 
+export const IMPOSTER_CATEGORY_LABELS_EN: Record<ImposterCategoryId, string> = {
+  random: 'Random (All Categories)',
+  food: 'Food & Drinks',
+  animals: 'Animals & Birds',
+  countries: 'Countries & Cities',
+  jobs: 'Jobs & Careers',
+  objects: 'Everyday Objects',
+  sports: 'Sports & Games',
+  brands: 'Cars & Brands',
+  entertainment: 'Movies & Anime',
+};
+
 export const IMPOSTER_CATEGORIES: ImposterCategoryDef[] = [
   {
     id: 'food',
     label: 'أكلات ومشروبات',
+    labelEn: 'Food & Drinks',
     words: [
       'شاورما',
       'منسف',
@@ -53,10 +69,27 @@ export const IMPOSTER_CATEGORIES: ImposterCategoryDef[] = [
       'حمص',
       'مسخن',
     ],
+    quickQuestions: [
+      'تؤكل/تنْشرب ساخنة ولا باردة؟',
+      'هل تحب تطلبها من مطعم ولا بالبيت؟',
+      'طعمها يميل للحلو ولا للمالح؟',
+      'مناسبة للفطور ولا للغداء والعشاء؟',
+      'كم مرة تاكلها أو تشربها بالشهر؟',
+      'هل تحتاج ملعقة/شوكة ولا باليد؟',
+    ],
+    quickQuestionsEn: [
+      'Is it usually served hot or cold?',
+      'Do you order it out or make it at home?',
+      'Is it more sweet or savory?',
+      'Better for breakfast or dinner?',
+      'How often do you have it per month?',
+      'Do you eat it with hands or utensils?',
+    ],
   },
   {
     id: 'animals',
     label: 'حيوانات وطيور',
+    labelEn: 'Animals & Birds',
     words: [
       'أسد',
       'نمر',
@@ -79,10 +112,27 @@ export const IMPOSTER_CATEGORIES: ImposterCategoryDef[] = [
       'نحلة',
       'أخطبوط',
     ],
+    quickQuestions: [
+      'يعيش بالبر ولا بالبحر ولا يطير؟',
+      'هل ممكن تربّيه بالبيت؟',
+      'حجمه أكبر من الإنسان ولا أصغر؟',
+      'هل هو حيوان أليف ولا مفترس؟',
+      'مشهور بالسرعة ولا بالقوة؟',
+      'لو شفته قدامك تخاف ولا تقرب منه؟',
+    ],
+    quickQuestionsEn: [
+      'Does it live on land, in water, or fly?',
+      'Could someone keep it as a pet?',
+      'Is it bigger or smaller than a human?',
+      'Is it friendly or a predator?',
+      'Is it known for speed or strength?',
+      'Would you run away if you saw it?',
+    ],
   },
   {
     id: 'countries',
     label: 'دول ومدن',
+    labelEn: 'Countries & Cities',
     words: [
       'الأردن',
       'السعودية',
@@ -105,10 +155,27 @@ export const IMPOSTER_CATEGORIES: ImposterCategoryDef[] = [
       'سويسرا',
       'مكة المكرمة',
     ],
+    quickQuestions: [
+      'هي دولة عربية ولا أجنبية؟',
+      'مشهورة بالسياحة ولا بالأكل ولا بالرياضة؟',
+      'تحتاج سفر طويل بالطيارة ولا قريبة؟',
+      'جوها أغلب السنة حار ولا بارد؟',
+      'هل تتمنى تسافر لها قريباً؟',
+      'أكثر شي يخطر ببالك لما تسمع اسمها؟',
+    ],
+    quickQuestionsEn: [
+      'Is it an Arab country/city or international?',
+      'Famous for tourism, food, or sports?',
+      'Is it a short trip or a long flight away?',
+      'Is its weather mostly hot or cold?',
+      'Would you love to visit it soon?',
+      'What first comes to mind when you hear it?',
+    ],
   },
   {
     id: 'jobs',
     label: 'مهن ووظائف',
+    labelEn: 'Jobs & Careers',
     words: [
       'طبيب',
       'مهندس',
@@ -131,10 +198,27 @@ export const IMPOSTER_CATEGORIES: ImposterCategoryDef[] = [
       'مترجم',
       'سائق تاكسي',
     ],
+    quickQuestions: [
+      'هل لها لبس أو زي رسمي خاص؟',
+      'شغلها بمكتب ولا بالميدان؟',
+      'هل تحتاج شهادة جامعية طويلة؟',
+      'فيها خطورة ولا شغلها هادئ؟',
+      'راتبها برأيك عالي ولا متوسط؟',
+      'هل تتعامل مع الناس بشكل مباشر يومياً؟',
+    ],
+    quickQuestionsEn: [
+      'Does this job have a uniform?',
+      'Is it mostly office work or field work?',
+      'Does it require a university degree?',
+      'Is it risky or calm?',
+      'Is it high-paying or average?',
+      'Do they deal with people every day?',
+    ],
   },
   {
     id: 'objects',
     label: 'أشياء يومية',
+    labelEn: 'Everyday Objects',
     words: [
       'جوال',
       'شاحن',
@@ -157,10 +241,27 @@ export const IMPOSTER_CATEGORIES: ImposterCategoryDef[] = [
       'ماوس',
       'شمع',
     ],
+    quickQuestions: [
+      'تقدر تحطه بجيبك أو شنطتك؟',
+      'هل يشتغل بالكهرباء أو البطارية؟',
+      'تستخدمه كل يوم ولا بس بمواقف معينة؟',
+      'موجود في غرفة النوم ولا بالصالة ولا برا البيت؟',
+      'هل سعره رخيص ولا غالي؟',
+      'لو ضاع منك اليوم بتتورط فوراً؟',
+    ],
+    quickQuestionsEn: [
+      'Can it fit in your pocket or small bag?',
+      'Does it need electricity or batteries?',
+      'Do you use it daily or only sometimes?',
+      'Found in the bedroom, living room, or outdoors?',
+      'Is it cheap or expensive?',
+      'Would you panic right away if you lost it?',
+    ],
   },
   {
     id: 'sports',
     label: 'رياضة وألعاب',
+    labelEn: 'Sports & Games',
     words: [
       'كرة قدم',
       'كرة سلة',
@@ -183,10 +284,27 @@ export const IMPOSTER_CATEGORIES: ImposterCategoryDef[] = [
       'فورمولا 1',
       'تنس طاولة',
     ],
+    quickQuestions: [
+      'هي لعبة إلكترونية ولا رياضة بدنية؟',
+      'تنلعب فردي ولا مع فريق؟',
+      'فيها كرة أو أدوات خاصة ولا لأ؟',
+      'تحتاج مجهود بدني عالي ولا تركيز ذهني؟',
+      'تقدر تلعبها بالبيت مع أصحابك؟',
+      'تحب تلعبها ولا تفضل تشاهدها؟',
+    ],
+    quickQuestionsEn: [
+      'Is it a video game or a physical sport?',
+      'Played solo or in teams?',
+      'Does it use a ball or special gear?',
+      'Needs physical stamina or mental focus?',
+      'Can you play it at home with friends?',
+      'Do you prefer playing it or watching it?',
+    ],
   },
   {
     id: 'brands',
     label: 'سيارات وماركات',
+    labelEn: 'Cars & Brands',
     words: [
       'تويوتا',
       'مرسيدس',
@@ -209,10 +327,27 @@ export const IMPOSTER_CATEGORIES: ImposterCategoryDef[] = [
       'إنستغرام',
       'أمازون',
     ],
+    quickQuestions: [
+      'تخصصها سيارات، تقنية، لبس، ولا أكل وترفيه؟',
+      'تستخدمها يومياً ولا تعتبر شي فخم؟',
+      'لون شعارها المشهور أيش تقريباً؟',
+      'مناسبة للشباب أكثر ولا لكل الأعمار؟',
+      'أسعارها غالية ولا في متناول الجميع؟',
+      'هل عندك منتج أو حساب عندهم الآن؟',
+    ],
+    quickQuestionsEn: [
+      'Is it cars, tech, clothing, or food/media?',
+      'Used daily or considered luxury?',
+      'What is its famous logo color roughly?',
+      'More for youth or all ages?',
+      'Are its prices expensive or affordable?',
+      'Do you own or use something from them right now?',
+    ],
   },
   {
     id: 'entertainment',
     label: 'أفلام وأنمي',
+    labelEn: 'Movies & Anime',
     words: [
       'ناروتو',
       'ون بيس',
@@ -235,14 +370,45 @@ export const IMPOSTER_CATEGORIES: ImposterCategoryDef[] = [
       'شيرلوك هولمز',
       'ديث نوت',
     ],
+    quickQuestions: [
+      'هو أنمي/كرتون ولا فيلم/مسلسل حقيقي؟',
+      'طابعه أكشن وقتال ولا كوميدي ولا غموض؟',
+      'بطل القصة عنده قوة خارقة ولا ذكاء بشري؟',
+      'تابعته وأنت صغير ولا مؤخراً؟',
+      'أكثر شخصية مشهورة فيه تلبس لبس مميز؟',
+      'نهايته حزينة ولا حماسية؟',
+    ],
+    quickQuestionsEn: [
+      'Is it anime/cartoon or live-action?',
+      'Is it action, comedy, or mystery?',
+      'Does the hero have superpowers or smarts?',
+      'Did you watch it as a kid or recently?',
+      'Does the main character have an iconic outfit?',
+      'Is the vibe sad or hype?',
+    ],
   },
 ];
 
+export const GENERAL_QUICK_QUESTIONS: string[] = [
+  'هل هو شي ملموس ولا فكرة/مكان؟',
+  'وين أكثر مكان نشوفه فيه عادةً؟',
+  'تحبه ولا ما يفرق معك؟',
+  'تستخدمه أو تشوفه بالصيف أكثر ولا طول السنة؟',
+  'يوصف بكلمة واحدة أو لون قريب منه؟',
+  'مشهور عند الكل ولا لفئة معينة؟',
+];
+
+export const GENERAL_QUICK_QUESTIONS_EN: string[] = [
+  'Is it a physical thing or a place/concept?',
+  'Where do people usually see it?',
+  'Do you personally like it?',
+  'More common in a specific season or all year?',
+  'What color or vibe reminds you of it?',
+  'Popular with everyone or a niche crowd?',
+];
+
 export const IMPOSTER_QUESTION_PROMPTS: string[] = [
-  'اسأل أكثر شخص تشك فيه: كم مرة تستخدم أو تشوف هذا الشيء في الشهر؟',
-  'اسأل أي لاعب: لو هذا الشيء اختفى من العالم فجأة، مين أول ناس بتتأثر؟',
-  'اسأل المشتبه فيه: هل تفضل هذا الشيء في الصيف ولا في الشتاء أو بأي وقت؟',
-  'اسأل أي لاعب: صف هذا الشيء بشعور واحد أو لون يذكرك فيه!',
-  'اسأل المشتبه فيه: هل سعره عادةً رخيص، متوسط، ولا غالي؟',
-  'اسأل أي لاعب: وين أكثر مكان مشهور تلقى فيه هذا الشيء؟',
+  'ناقشوا أجوبة اللاعبين! مين إجابته كانت عامة أو مترددة؟',
+  'اسألوا أي لاعب يوضح جوابه أكثر قبل التصويت!',
+  'راجعوا لوحة الأسئلة والأجوبة وحددوا المشتبه فيه بزر «شك فيه».',
 ];

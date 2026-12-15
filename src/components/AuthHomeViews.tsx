@@ -38,14 +38,20 @@ export function AuthView({ onAuthSuccess, onNotify }: AuthViewProps) {
       const compressed = await compressAvatarFile(file);
       setAvatar(compressed);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : tr('تعذر تحميل الصورة', 'Failed to load image'), true);
+      onNotify(
+        err instanceof Error ? err.message : tr('تعذر تحميل الصورة', 'Failed to load image'),
+        true
+      );
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!username.trim() || !password) {
-      onNotify(tr('يرجى إدخال اسم المستخدم وكلمة المرور.', 'Please enter username and password.'), true);
+      onNotify(
+        tr('يرجى إدخال اسم المستخدم وكلمة المرور.', 'Please enter username and password.'),
+        true
+      );
       return;
     }
 
@@ -55,7 +61,12 @@ export function AuthView({ onAuthSuccess, onNotify }: AuthViewProps) {
       const body =
         tab === 'login'
           ? { username, password }
-          : { username, displayName: displayName.trim() || username.trim(), password, avatar };
+          : {
+              username,
+              displayName: displayName.trim() || username.trim(),
+              password,
+              avatar,
+            };
 
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -106,7 +117,9 @@ export function AuthView({ onAuthSuccess, onNotify }: AuthViewProps) {
             type="button"
             onClick={() => setTab('login')}
             className={`font-display min-h-[44px] rounded-lg text-sm font-extrabold transition ${
-              tab === 'login' ? 'bg-[#F4A922] text-[#1D1330]' : 'text-[#B8ACCF] hover:text-[#FAF3E3]'
+              tab === 'login'
+                ? 'bg-[#F4A922] text-[#1D1330]'
+                : 'text-[#B8ACCF] hover:text-[#FAF3E3]'
             }`}
           >
             {tr('دخول', 'Sign In')}
@@ -137,9 +150,9 @@ export function AuthView({ onAuthSuccess, onNotify }: AuthViewProps) {
                     </div>
                   )}
                 </div>
-                <span className="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-[#4B3573] bg-[#130C21] px-3.5 py-1 text-xs font-semibold text-[#F4A922] transition group-hover:border-[#F4A922]">
+                <span className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[#4B3573] bg-[#130C21] px-3.5 py-1 text-xs font-semibold text-[#F4A922] transition group-hover:border-[#F4A922]">
                   <Camera className="h-4 w-4" />
-                  {tr('صورة شخصية (اختياري)', 'Profile Photo (optional)')}
+                  <span>{tr('صورة شخصية (اختياري)', 'Profile Photo (optional)')}</span>
                 </span>
                 <input type="file" accept="image/*" className="hidden" onChange={handleAvatarPick} />
               </label>
@@ -180,7 +193,7 @@ export function AuthView({ onAuthSuccess, onNotify }: AuthViewProps) {
             <label className="mb-1.5 block text-xs font-semibold text-[#B8ACCF]">
               {tr('كلمة المرور', 'Password')}
             </label>
-            <div className="relative">
+            <div className="relative" dir="ltr">
               <input
                 type={showPass ? 'text' : 'password'}
                 dir="ltr"
@@ -188,13 +201,17 @@ export function AuthView({ onAuthSuccess, onNotify }: AuthViewProps) {
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••"
                 autoComplete={tab === 'login' ? 'current-password' : 'new-password'}
-                className="min-h-[48px] w-full rounded-xl border-2 border-[#4B3573] bg-[#130C21] pr-4 pl-12 text-left font-latin text-base text-[#FAF3E3] placeholder:text-[#786B92] focus:border-[#F4A922] focus:outline-none"
+                className="min-h-[48px] w-full rounded-xl border-2 border-[#4B3573] bg-[#130C21] pl-4 pr-12 text-left font-latin text-base text-[#FAF3E3] placeholder:text-[#786B92] focus:border-[#F4A922] focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => setShowPass((v) => !v)}
-                aria-label={showPass ? tr('إخفاء كلمة المرور', 'Hide password') : tr('إظهار كلمة المرور', 'Show password')}
-                className="absolute inset-y-0 left-1 flex min-w-[44px] items-center justify-center text-[#F4A922]"
+                aria-label={
+                  showPass
+                    ? tr('إخفاء كلمة المرور', 'Hide password')
+                    : tr('إظهار كلمة المرور', 'Show password')
+                }
+                className="absolute inset-y-0 right-1 flex min-w-[44px] items-center justify-center text-[#F4A922]"
               >
                 {showPass ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
               </button>
@@ -207,17 +224,24 @@ export function AuthView({ onAuthSuccess, onNotify }: AuthViewProps) {
             className="btn-gold font-display flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl px-5 text-base font-extrabold disabled:opacity-60"
           >
             {tab === 'login' ? <LogIn className="h-5 w-5" /> : <UserPlus className="h-5 w-5" />}
-            {loading
-              ? tr('جاري التحقق...', 'Checking...')
-              : tab === 'login'
-              ? tr('دخول للعبة', 'Enter Game')
-              : tr('إنشاء الحساب والدخول', 'Create Account')}
+            <span>
+              {loading
+                ? tr('جاري التحقق...', 'Checking...')
+                : tab === 'login'
+                ? tr('دخول للعبة', 'Enter Game')
+                : tr('إنشاء الحساب والدخول', 'Create Account')}
+            </span>
           </button>
         </form>
 
         <div className="mt-4 flex items-center justify-center gap-2 border-t border-[#4B3573] pt-3.5 text-xs text-[#B8ACCF]">
-          <ShieldCheck className="h-4 w-4 text-[#F4A922]" />
-          <span>{tr('حساب واحد يفتح المافيا وبرا السالفة والأصدقاء', 'One account for Mafia, Imposter & Friends')}</span>
+          <ShieldCheck className="h-4 w-4 shrink-0 text-[#F4A922]" />
+          <span>
+            {tr(
+              'حساب واحد يفتح المافيا وبرا السالفة والأصدقاء',
+              'One account for Mafia, Imposter & Friends'
+            )}
+          </span>
         </div>
       </div>
     </div>
@@ -259,12 +283,15 @@ export function HomeView({
       try {
         await navigator.share({
           title: tr('المُشتبه | المافيا وبرا السالفة', 'SUSPECT | Mafia & Imposter'),
-          text: tr('انضم معي لنلعب المافيا وبرا السالفة أونلاين بالصوت!', 'Join me to play Mafia & Imposter online with voice!'),
+          text: tr(
+            'انضم معي لنلعب المافيا وبرا السالفة أونلاين بالصوت!',
+            'Join me to play Mafia & Imposter online with voice!'
+          ),
           url: origin,
         });
         return;
       } catch {
-        // user cancelled or fallback to copy
+        // Fallback to clipboard
       }
     }
     try {
@@ -276,8 +303,8 @@ export function HomeView({
   };
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-3.5 py-4 pb-8 sm:px-6 sm:py-8">
-      {/* Tactile Party Header */}
+    <div className="mx-auto w-full max-w-4xl px-3.5 py-4 pb-10 sm:px-6 sm:py-8">
+      {/* Header */}
       <div className="mb-5 flex flex-col items-center text-center">
         <img
           src={APP_LOGO_SRC}
@@ -305,11 +332,11 @@ export function HomeView({
             placeholder={tr('كود الغرفة (مثال A7K2P)', 'Room code (e.g. A7K2P)')}
             className="min-h-[48px] flex-1 rounded-xl border-2 border-[#4B3573] bg-[#130C21] px-4 text-center font-latin text-lg font-extrabold tracking-[0.18em] text-[#F4A922] uppercase placeholder:text-xs placeholder:font-semibold placeholder:tracking-normal placeholder:text-[#786B92] focus:border-[#F4A922] focus:outline-none"
           />
-          <div className="flex gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:flex">
             <button
               type="submit"
               disabled={busy || !roomCode.trim()}
-              className="btn-gold font-display flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl px-5 text-sm font-extrabold disabled:opacity-45 sm:flex-none"
+              className="btn-gold font-display flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-5 text-sm font-extrabold disabled:opacity-45"
             >
               <DoorOpen className="h-5 w-5" />
               <span>{tr('دخول', 'Join')}</span>
@@ -328,21 +355,21 @@ export function HomeView({
         </form>
       </div>
 
-      {/* Two Tactile Physical-Style Game Cards */}
+      {/* Two Tactile Game Mode Cards */}
       <div className="grid gap-4 md:grid-cols-2">
         {/* Game 1: Mafia */}
         <div className="card-cream flex flex-col justify-between rounded-2xl p-5">
           <div>
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-3">
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl border-2 border-[#120E1B] bg-[#F4A922] text-[#1D1330]">
-                  <Skull className="h-6 w-6" />
-                </div>
-                <div>
-                  <h2 className="font-display text-xl font-extrabold text-[#1D1330]">{tr('المافيا', 'Mafia')}</h2>
-                  <div className="text-xs font-bold text-[#5C4E73]">
-                    {tr('تحقيق واستنتاج · 4–14 لاعب', 'Social Deduction · 4–14 players')}
-                  </div>
+            <div className="mb-3 flex items-center gap-3">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-2 border-[#120E1B] bg-[#F4A922] text-[#1D1330]">
+                <Skull className="h-6 w-6" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="font-display text-xl font-extrabold text-[#1D1330]">
+                  {tr('المافيا', 'Mafia')}
+                </h2>
+                <div className="text-xs font-bold text-[#5C4E73]">
+                  {tr('تحقيق واستنتاج · 4–14 لاعب', 'Social Deduction · 4–14 players')}
                 </div>
               </div>
             </div>
@@ -369,24 +396,24 @@ export function HomeView({
         {/* Game 2: Barra Al-Salfa / Imposter */}
         <div className="card-cream flex flex-col justify-between rounded-2xl p-5">
           <div>
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-3">
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl border-2 border-[#120E1B] bg-[#E84855] text-[#FFF7E6]">
-                  <MessageCircleQuestion className="h-6 w-6" />
-                </div>
-                <div>
-                  <h2 className="font-display text-xl font-extrabold text-[#1D1330]">{tr('برا السالفة', 'Imposter')}</h2>
-                  <div className="text-xs font-bold text-[#931D27]">
-                    {tr('مين اللي برا السالفة؟ · 3–12 لاعب', 'Who is out of the loop? · 3–12 players')}
-                  </div>
+            <div className="mb-3 flex items-center gap-3">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-2 border-[#120E1B] bg-[#E84855] text-[#FFF7E6]">
+                <MessageCircleQuestion className="h-6 w-6" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="font-display text-xl font-extrabold text-[#1D1330]">
+                  {tr('برا السالفة', 'Imposter')}
+                </h2>
+                <div className="text-xs font-bold text-[#931D27]">
+                  {tr('أسئلة وأجوبة بالدور · 3–12 لاعب', 'Turn-by-Turn Q&A · 3–12 players')}
                 </div>
               </div>
             </div>
 
             <p className="text-xs leading-relaxed font-medium text-[#3A314D] sm:text-sm">
               {tr(
-                'الكل يعرف الكلمة السرية ما عدا واحد (برا السالفة)! قدّم تلميحك أو عدّله وراقب سلوك الكل قبل التصويت.',
-                'Everyone knows the secret word except one player! Drop or edit hints and watch behavior before voting.'
+                'الكل يعرف اسم الشيء السري ما عدا واحد! بعد كشف الأدوار تختار اللعبة مين يسأل مين بالأسئلة الجاهزة أو المايك، وبعدها تصويت مباشر ولستة النقاط.',
+                'Everyone knows the secret item except one! After role reveal, the game pairs who asks whom, then straight to voting and the leaderboard.'
               )}
             </p>
           </div>
